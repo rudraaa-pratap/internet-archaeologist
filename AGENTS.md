@@ -1,0 +1,189 @@
+# AGENTS.md — Internet Archaeologist (MVP)
+
+This repository builds the **Internet Archaeologist MVP** (Phases 0 to 6 of `guide.pdf`).
+`guide.pdf` is the source of truth wherever `guide.pdf` and `blueprint.pdf` differ. `blueprint.pdf` is long-term context only.
+
+---
+
+## 1. MVP Scope & Exclusions
+
+The MVP proves one vertical slice: a user can enter a URL, run a bounded browser scan, and explore an evidence-backed map of what the browser observed.
+
+### Included in MVP (Phases 0–6)
+- **URL input & bounded crawl**: visible page/depth limits, same-origin crawl (same scheme, host, and port) with headless Playwright (Chromium), fresh context per scan (no persistent profile, no stored cookies, service workers blocked).
+- **Page & network capture**: page title, rendered-DOM internal links (`links_json`, including unvisited links), requests, HTTP status, resource type, start offset, duration, size (if available), redirect chain (`redirected_from_id`), failures, and blocked requests.
+- **Observed-only graph**: `page` – `domain` – `resource` graph built from stored observations; domain-level overview by default, expandable per domain to reveal resources; deduplicated edges (`(source_id, target_id, relation)`) with occurrence `count` in `metadata_json`, every edge backed by `request_id` or `evidence_page_id`.
+- **Dashboard UI**: scan form, polling progress panel (every 1–2s, no WebSockets/SSE), cancel button, Cytoscape.js interactive graph (select, search, basic filters for first-party/third-party and resource type), paginated/filterable request table, and evidence drawer.
+- **Safety, privacy & release**: URL safety validation (scheme, userinfo, DNS via `asyncio.to_thread`, non-global/multicast IP rejection), local filtering IP-pinning egress proxy (checking every redirect hop before connecting and preventing DNS rebinding), per-request `page.route("**/*")` guard, WebSocket & service-worker blocking, cookie/auth-header dropping, sensitive query-param masking (`[REDACTED]`), no response-body storage, per-host throttling, `robots.txt` check as a visible warning, identifying User-Agent, scan deletion & 7-day retention, JSON export (with scan config, environment, and limitations), and non-root Docker setup with network egress guidance.
+
+### Excluded from MVP (Post-MVP / Phases 7–10)
+- Technology fingerprinting catalogues & rule engine (Phase 7)
+- API pattern clustering & third-party tracker categorization (Phase 7)
+- `Observed` / `Inferred` / `Unknown` confidence taxonomy (MVP labels everything as observed; inferred labels arrive in Phase 7)
+- Request waterfall UI & performance findings (Phase 8)
+- Live WebSocket / SSE graph streaming (Phase 8)
+- Historical scan comparison / Time Machine (Phase 9)
+- Dependency blast radius / blocking simulation (Phase 9)
+- AI investigation assistant (Phase 10)
+- User accounts, teams, Redis, Celery, PostgreSQL, distributed workers, scheduled scans, screenshot/DOM diffing
+
+---
+
+## 2. Tech Stack, Data Model, API Routes & Repository Layout
+
+### Tech Stack
+- **Backend API**: Python 3.11+, FastAPI, Pydantic, Uvicorn (single process, background task)
+- **Browser Scanner**: Playwright (async), headless Chromium, local filtering `asyncio` egress proxy
+- **Analysis / Graph Builder**: Python, `tldextract`
+- **Storage**: SQLite on disk via synchronous SQLAlchemy
+- **Testing**: `pytest` + local deterministic fixture-only FastAPI app (`fixtures/test-site/`, primary on `127.0.0.1`, third-party on `localhost`)
+- **Frontend**: React, TypeScript, Vite, Tailwind CSS, Cytoscape.js
+- **Packaging**: Docker & `docker-compose.yml` (non-root browser user)
+
+### Minimal Data Model (6 Tables)
+Keep raw observations (`scans`, `pages`, `requests`) separate from derived data (`domains`, `nodes`, `edges`) so analysis can be re-run without re-scanning. Preserve original observed URLs alongside normalized keys, and redact sensitive query parameters before saving.
+
+| Table | Fields | Notes |
+| --- | --- | --- |
+| `scans` | `id`, `start_url`, `status`, `started_at`, `finished_at`, `config_json`, `warnings_json`, `environment_json`, `cancel_requested`, `error` | `id`: UUID string; `status`: `queued`, `running`, `completed`, `cancelled`, `failed` |
+| `pages` | `id`, `scan_id`, `url`, `norm_key`, `title`, `depth`, `status`, `visited_at`, `links_json` | `status`: `queued`, `visited`, `skipped`, `failed`; `links_json` stores redacted discovered links (including unvisited ones) |
+| `requests` | `id`, `scan_id`, `page_id`, `url`, `method`, `resource_type`, `status_code`, `started_ms`, `duration_ms`, `size_bytes`, `failed`, `failure_text`, `blocked`, `redirected_from_id` | Redact sensitive query values before saving; never store cookies, auth headers, or response bodies |
+| `domains` | `id`, `scan_id`, `hostname`, `registrable_domain`, `is_first_party` | Derived; fallback to `hostname` if `tldextract` yields no registrable domain |
+| `nodes` | `id`, `scan_id`, `node_type`, `stable_key`, `label`, `metadata_json` | `node_type`: `page`, `domain`, `resource`; unique `(scan_id, stable_key)` |
+| `edges` | `id`, `scan_id`, `source_id`, `target_id`, `relation`, `request_id`, `evidence_page_id`, `metadata_json` | `relation`: `PAGE_LINKS_TO`, `DOMAIN_USED_BY_PAGE`, `PAGE_REQUESTED`, `RESOURCE_HOSTED_ON`; **CHECK**: exactly one of `request_id` or `evidence_page_id` is non-null; deduplicated by `(scan_id, source_id, target_id, relation)` with `count` in `metadata_json` |
+
+**Required Indexes (from day one):**
+- `requests(scan_id, page_id)`, `requests(scan_id, resource_type)`, `requests(scan_id, status_code)`
+- `nodes(scan_id, stable_key)` (unique)
+- `edges(scan_id, source_id, target_id, relation)` (unique), `edges(scan_id, source_id)`, `edges(scan_id, target_id)`
+- `pages(scan_id, norm_key)` (unique, prevents revisiting pages)
+
+### MVP API Routes
+- `POST /api/scans` — Validate URL & limits, create `queued` scan, return `scan_id` immediately; invalid/blocked targets return HTTP `400` with `{"error": {"code": "...", "message": "..."}}`
+- `GET /api/scans/{id}` — Status, counters (pages visited, requests captured, domains), elapsed time, warnings
+- `POST /api/scans/{id}/cancel` — Set `cancel_requested` (checked between pages)
+- `DELETE /api/scans/{id}` — Delete scan and all associated rows
+- `GET /api/scans/{id}/pages` — Paginated list of pages (`limit` default `100`, max `500`; `offset`) with status, depth, title
+- `GET /api/scans/{id}/requests` — Paginated requests (`limit` default `100`, max `500`; `offset`); filter by domain, type, status, page
+- `GET /api/scans/{id}/graph` — Nodes and edges JSON; query params for grouping (`overview` / `expanded`) and filters
+- `GET /api/scans/{id}/export` — Full JSON export including scan config, environment, and limitations text
+
+### Repository Layout
+```text
+internet-archaeologist/
+  backend/
+    app/
+      main.py                 # FastAPI app, routers
+      config.py               # hard server-side limits & retention
+      db.py                   # synchronous SQLAlchemy engine, session
+      models.py               # 6 tables
+      schemas.py              # Pydantic request/response models
+      api/
+        scans.py              # create, status, cancel, delete, export
+        results.py            # pages, requests, graph
+      scanner/
+        url_policy.py         # scheme, DNS (asyncio.to_thread), IP checks
+        egress_proxy.py       # local filtering IP-pinning proxy (Phase 3)
+        crawler.py            # bounded BFS crawl
+        browser.py            # Playwright launch, context & proxy setup
+        collectors.py         # request/response/requestfinished/failed handlers
+      analysis/
+        normalize.py          # URL normalization, redaction
+        graph_builder.py      # nodes and edges
+    tests/
+      test_url_policy.py
+      test_normalize.py
+      test_crawler_fixture.py
+      test_graph_builder.py
+  fixtures/
+    test-site/                # static pages, assets, redirect, mock API (fixture-only FastAPI app)
+  frontend/
+    src/
+      api/
+      components/
+      graph/
+      pages/
+      types/
+  docker-compose.yml
+  README.md
+```
+
+---
+
+## 3. Hard Server-Side Limits & Safety Rules
+
+### Hard Limits (`backend/app/config.py`)
+Never trust limits sent by the frontend; clamp every numeric value on the server:
+- `MAX_PAGES_CAP = 50`
+- `MAX_DEPTH_CAP = 3`
+- `PAGE_TIMEOUT_MS_CAP = 30000`
+- `SCAN_TOTAL_TIMEOUT_S = 600`
+- `MAX_REQUESTS_PER_PAGE = 500`
+- `MAX_CONCURRENT_SCANS = 1`
+- `RETENTION_DAYS = 7`
+- `ALLOWED_SCHEMES = ("http", "https")`
+
+### Safety & Operational Rules
+1. **SSRF & URL Policy**: Allow only `http` and `https`. Reject URLs without a hostname, with malformed/out-of-range ports, or containing userinfo (`username` or `password`). Resolve DNS via `asyncio.to_thread` and reject any IP that is not globally routable (`not ip.is_global`) or is multicast (`ip.is_multicast`), including IPv4-mapped IPv6 addresses (`ip.ipv4_mapped`) resolving to non-global/multicast IPs. Re-validate on every redirect hop and sub-resource request before connecting.
+2. **Localhost Dev Gate**: `DEV_ALLOW_LOCALHOST` defaults to `False` (never enabled in production) and, when `True`, permits **only** the configured fixture hosts and ports (`127.0.0.1` and `localhost` on the fixture port).
+3. **Browser Isolation & Egress Proxy**: Block service workers (`service_workers="block"`) and WebSockets (`ws://`, `wss://`, HTTP `Upgrade: websocket`). Route all browser traffic through the local filtering IP-pinning egress proxy (see Section 5) and enforce container/network-level egress rules before exposing the scanner beyond local single-user use.
+4. **No Secret or Body Persistence**: Drop `Cookie`, `Set-Cookie`, and `Authorization` headers completely. Replace values of query keys containing `token`, `key`, `auth`, `session`, `password`, `secret`, `code`, or `signature` with `[REDACTED]` before saving—including in `links_json` and redirect URLs. Never store response bodies.
+5. **Bounded Browser Execution**: Never wait for `'networkidle'`; use page load + a bounded fixed `settle_time_ms` and hard `SCAN_TOTAL_TIMEOUT_S` / `PAGE_TIMEOUT_MS_CAP` timeouts. Always close Playwright contexts/browsers and the local egress proxy in a `finally` block.
+6. **Responsible Crawling**: Respect `robots.txt` as a visible warning, apply per-host throttling, identify the tool via `User-Agent`, and never bypass logins, CAPTCHAs, or rate limits.
+
+---
+
+## 4. Working Rules
+
+- **One phase at a time**: Follow Phases 0 → 1 → 2 → 3 → 4 → 5 → 6 in strict order. Do not start Phase N+1 until Phase N's "Done when" criteria are met.
+- **Stop after each phase**: Complete the current phase, report verification results, and wait for user approval before beginning the next phase.
+- **Write tests**: Every new behavior requires unit/integration tests (including against `fixtures/test-site/` and golden traces where specified). Do not rely on live third-party sites as the test fixture.
+- **Never claim something works without running it**: Only report tests, scripts, endpoints, or builds as working after executing them and directly observing the passing output.
+- **Ask before adding a new dependency or changing the architecture**: Do not introduce extra packages (e.g., `aiosqlite`, Redis, Celery, Postgres, extra UI/backend libraries) or alter the approved 6-table schema, API surface, or layout in Section 2 & Section 5 without explicit user approval.
+- **Do not overbuild early**: Follow each phase's boundaries (e.g., no main backend FastAPI app or React in Phase 0; no browser in Phase 1; polling instead of WebSockets/SSE in MVP).
+
+---
+
+## 5. Decisions
+
+### Scope & Stack
+- `guide.pdf` is authoritative; MVP covers Phases 0–6 only.
+- Polling (`GET /api/scans/{id}` every 1–2s) is used for progress; no WebSockets or SSE in MVP.
+- Backend uses Python 3.11+ with FastAPI and **synchronous SQLAlchemy** (`sqlite:///...`). Async DNS lookups run via `asyncio.to_thread` so the event loop is never blocked.
+- The local fixture site (`fixtures/test-site/`) is served by a small **fixture-only FastAPI app** on `127.0.0.1` (primary origin) and `localhost` (simulated third-party domain), enabling static assets, HTTP redirects, 404s, and mock JSON API responses without editing `/etc/hosts`. (The main scanner FastAPI app is not started until Phase 1.)
+
+### Schema & Graph Rules (6 Tables Preserved)
+- `scans`: UUID string `id`, plus `warnings_json`, `environment_json`, and `cancel_requested`.
+- `pages`: adds `links_json` to persist redacted discovered links (including links to unvisited/skipped pages) so `graph_builder.py` can run purely from stored rows.
+- `requests`: adds `blocked` (boolean) and `redirected_from_id` (self-referential nullable FK to `requests.id`) to preserve redirect chains without merging rows.
+- `edges`: has nullable `request_id` and nullable `evidence_page_id` with a `CHECK` constraint enforcing **exactly one** is non-null (`request_id` for `DOMAIN_USED_BY_PAGE`, `PAGE_REQUESTED`, `RESOURCE_HOSTED_ON`; `evidence_page_id` for `PAGE_LINKS_TO`).
+- **Edge deduplication**: edges are deduplicated per `(scan_id, source_id, target_id, relation)` with an occurrence `count` stored in `edges.metadata_json` (plus sample/first evidence ID on the row).
+- **Domain fallback & special URLs**: if `tldextract` yields no registrable domain (e.g., `localhost` or an IP address), use `hostname` as `registrable_domain`. Skip `data:`, `blob:`, and `about:` URLs when constructing graph nodes and edges.
+
+### API & Retention
+- Export route is `GET /api/scans/{id}/export`.
+- Deletion route `DELETE /api/scans/{id}` removes a scan and all child rows; `RETENTION_DAYS = 7` governs automatic/scheduled cleanup of expired scans.
+- Blocked or invalid targets return HTTP `400` with body `{"error": {"code": "...", "message": "..."}}`.
+- Paginated endpoints (`/pages`, `/requests`) accept `limit` (default `100`, max `500`) and `offset`.
+
+### Normalization & Redaction
+- `same_origin` is strict equality on `(scheme, host, port)` (using normalized default ports 80/443 when comparing).
+- `norm_key` lowercases the host, strips fragments, drops default ports, strips `utm_*`, `fbclid`, and `gclid` query parameters, and preserves remaining query parameters in a canonicalized form.
+- Redaction replaces the value of any query parameter whose key contains (case-insensitively) `token`, `key`, `auth`, `session`, `password`, `secret`, `code`, or `signature` with `[REDACTED]`—applied to `requests.url`, `pages.url`, `pages.links_json`, and redirect URLs before persistence.
+
+### Safety, Redirect Hops, DNS Rebinding & Code Bug Fixes
+- **IP validation**: reject any resolved IP where `not ip.is_global or ip.is_multicast` (and for IPv6 addresses, also check `ip.ipv4_mapped` against the same rule). `DEV_ALLOW_LOCALHOST` defaults to `False` and, when enabled, permits only the configured fixture hosts and ports.
+- **All documented code bugs must be fixed**:
+  - `url_policy.py`: check both `p.username is not None or p.password is not None`; catch `ValueError` on `p.port`; use scheme-appropriate port fallback (`80`/`443`); run `socket.getaddrinfo` via `asyncio.to_thread`.
+  - `crawler.py`: resolve extracted hrefs against the final post-redirect `page.url`; re-validate final redirected URLs against `in_scope`, `is_safe_url`, and `seen`; deduplicate before enqueuing; consume `max_pages` only for actual navigation attempts (or distinguish visited/failed cleanly); enforce `SCAN_TOTAL_TIMEOUT_S`.
+  - `collectors.py`: use `requestfinished` (and `requestfailed`) for final duration and transferred size; guard against out-of-order events; use a fresh Playwright `Page` per visited URL (or cleanly detach listeners); enforce `MAX_REQUESTS_PER_PAGE`; record `redirected_from_id`; correlate blocked requests from the route guard/proxy with `blocked=True`.
+  - `graph_builder.py`: emit all 4 edge types (`PAGE_LINKS_TO`, `DOMAIN_USED_BY_PAGE`, `PAGE_REQUESTED`, `RESOURCE_HOSTED_ON`) and `resource` nodes; join `requests` with `pages`; skip `data:`/`blob:`/`about:`; deduplicate edges with `count` in `metadata_json`.
+- **Redirect Hop, DNS Rebinding, Service Worker & WebSocket Architecture**:
+  - *Why `page.route` alone is insufficient*: `page.route("**/*")` does not fire on intermediate or target hops of HTTP `3xx` redirects handled inside Chromium's network stack, does not intercept `ws://`/`wss://` WebSocket connections reliably, and does not prevent DNS rebinding (TOCTOU between Python DNS validation and Chromium's own DNS lookup).
+  - *Phase 2 (Browser scanner)*: Launch every browser context with `service_workers="block"`, and block WebSocket creation/connections at the context level (combined with proxy enforcement in Phase 3) plus enforce `DEV_ALLOW_LOCALHOST` exact fixture host+port checks.
+  - *Phase 3 (Network capture — `backend/app/scanner/egress_proxy.py`)*: Run an in-process `asyncio` local filtering egress proxy on `127.0.0.1:<ephemeral_port>` and configure Chromium's context `proxy` to route **all** traffic through it. **The proxy must be working before the crawler visits any non-fixture site.** Specifically:
+    1. **No implicit loopback/link-local bypass & WebRTC leak prevention**: Chromium normally bypasses proxies for loopback/link-local addresses and can leak UDP via WebRTC. Launch Chromium with explicit bypass-override flags (e.g., `--proxy-bypass-list=<-loopback>`) so **all Chromium traffic, including loopback and link-local, goes through the proxy** (proven by a dedicated test), and prevent WebRTC from sending traffic outside the proxy (e.g., `--webrtc-ip-handling-policy=disable_non_proxied_udp` / `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`).
+    2. **Every HTTP (`http://`) hop**: Chromium sends each request—including every `3xx` redirect hop—to the proxy as an explicit HTTP proxy request. Before dialing upstream, the proxy parses the target URL, checks `url_policy` (`scheme`, `port`, `DEV_ALLOW_LOCALHOST` fixture `(host, port)`), resolves DNS once via `asyncio.to_thread`, rejects non-global/multicast IPs, and **opens the TCP socket directly to the validated IP** (never re-resolving by hostname). Blocked hops receive HTTP `403` and are recorded as `blocked=True`.
+    3. **HTTPS (`CONNECT host:port`)**: Before tunneling, the proxy validates the host/port (restricting to standard web ports or configured fixture ports), resolves DNS once, validates the IP, and **pins the TCP tunnel directly to the validated IP**—preventing DNS rebinding (TOCTOU). Any cross-origin HTTPS redirect forces a fresh `CONNECT` through the proxy, which re-validates and pins the new host before connecting.
+    4. **WebSocket blocking at transport**: The proxy rejects `Upgrade: websocket` headers (on HTTP) and `ws:`/`wss:` or non-approved ports with `403` alongside `page.route` blocking `ws:`/`wss:` requests.
+  - *Phase 6 (Hardening & release)*: Verify all of the above with adversarial tests (redirect chains from public/fixture URLs to `127.0.0.1` / `169.254.169.254`, loopback/link-local proxy-routing proof, WebRTC non-proxied UDP prevention, DNS rebinding simulation, WebSocket/service-worker blocking) and pair with container/network-level egress firewall rules in Docker.
