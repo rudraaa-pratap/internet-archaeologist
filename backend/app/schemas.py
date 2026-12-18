@@ -1,0 +1,116 @@
+"""Pydantic request/response schemas and server-side limit clamping."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+
+from app.config import (
+    DEFAULT_MAX_DEPTH,
+    DEFAULT_MAX_PAGES,
+    DEFAULT_PAGE_TIMEOUT_MS,
+    DEFAULT_SETTLE_TIME_MS,
+    MAX_DEPTH_CAP,
+    MAX_PAGES_CAP,
+    MIN_DEPTH,
+    MIN_PAGE_TIMEOUT_MS,
+    MIN_PAGES,
+    MIN_SETTLE_TIME_MS,
+    PAGE_TIMEOUT_MS_CAP,
+    SETTLE_TIME_MS_CAP,
+)
+
+
+class ScanRequest(BaseModel):
+    """Input payload for POST /api/scans."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(..., min_length=1)
+    max_pages: StrictInt = DEFAULT_MAX_PAGES
+    max_depth: StrictInt = DEFAULT_MAX_DEPTH
+    same_origin_only: StrictBool = True
+    page_timeout_ms: StrictInt = DEFAULT_PAGE_TIMEOUT_MS
+    settle_time_ms: StrictInt = DEFAULT_SETTLE_TIME_MS
+
+
+def _clamp_field(name: str, value: int, minimum: int, cap: int, warnings: list[str]) -> int:
+    if value < minimum:
+        warnings.append(f"{name} clamped from {value} to {minimum} (minimum {minimum})")
+        return minimum
+    if value > cap:
+        warnings.append(f"{name} clamped from {value} to {cap} (server cap {cap})")
+        return cap
+    return value
+
+
+def clamp_scan_config(req: ScanRequest) -> tuple[dict[str, Any], list[str]]:
+    """Clamp numeric scan limits to hard server-side bounds and emit warnings."""
+    warnings: list[str] = []
+    config = {
+        "max_pages": _clamp_field("max_pages", req.max_pages, MIN_PAGES, MAX_PAGES_CAP, warnings),
+        "max_depth": _clamp_field("max_depth", req.max_depth, MIN_DEPTH, MAX_DEPTH_CAP, warnings),
+        "same_origin_only": bool(req.same_origin_only),
+        "page_timeout_ms": _clamp_field(
+            "page_timeout_ms",
+            req.page_timeout_ms,
+            MIN_PAGE_TIMEOUT_MS,
+            PAGE_TIMEOUT_MS_CAP,
+            warnings,
+        ),
+        "settle_time_ms": _clamp_field(
+            "settle_time_ms",
+            req.settle_time_ms,
+            MIN_SETTLE_TIME_MS,
+            SETTLE_TIME_MS_CAP,
+            warnings,
+        ),
+    }
+    return config, warnings
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail
+
+
+class ScanConfigOut(BaseModel):
+    max_pages: int
+    max_depth: int
+    same_origin_only: bool
+    page_timeout_ms: int
+    settle_time_ms: int
+
+
+class ScanCreateResponse(BaseModel):
+    scan_id: str
+    status: str
+    start_url: str
+    config: ScanConfigOut
+    warnings: list[str]
+
+
+class ScanCountersOut(BaseModel):
+    pages_visited: int
+    requests_captured: int
+    domains: int
+
+
+class ScanStatusResponse(BaseModel):
+    scan_id: str
+    start_url: str
+    status: str
+    started_at: datetime | None
+    finished_at: datetime | None
+    elapsed_ms: float | None
+    counters: ScanCountersOut
+    config: ScanConfigOut
+    warnings: list[str]
+    cancel_requested: bool
+    error: str | None

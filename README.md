@@ -49,3 +49,27 @@ With the fixture server running:
 python fixtures/hello_playwright.py
 ```
 
+---
+
+## Phase 1: Safe Input & Storage
+
+### 1. Initialize the SQLite database
+From `backend/`:
+```bash
+../.venv/bin/python -m app.db
+```
+
+### 2. Run the FastAPI server
+From `backend/`:
+```bash
+../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+To test against the local fixture site on `127.0.0.1:8001` / `localhost:8001` / `[::1]:8001`, set `DEV_ALLOW_LOCALHOST=true` (never enable in production).
+
+### 3. Run tests
+From `backend/`:
+```bash
+../.venv/bin/pytest -v
+```
+
+
