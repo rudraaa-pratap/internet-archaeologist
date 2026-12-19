@@ -1,22 +1,26 @@
-"""Headless Chromium browser session and single-page visit helper (Phase 2).
+"""Headless Chromium browser session and single-page visit helper (Phase 2 + Phase 3 Part 2).
 
-Each scan uses a fresh headless Chromium browser context with:
+Each scan uses a fresh headless Chromium browser context routed through its own
+per-scan ``EgressProxy`` instance with:
 - no persistent profile
 - no stored cookies
 - service workers blocked (``service_workers="block"``)
-- WebRTC non-proxied UDP disabled
+- loopback proxy bypass overridden (``--proxy-bypass-list=<-loopback>``)
+- WebRTC non-proxied UDP disabled and QUIC disabled
+- non-proxy local DNS resolution disabled (``--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1``)
+- a second-layer ``page.route("**/*")`` guard calling only ``route.continue_()`` or ``route.abort()``
 - a fresh ``Page`` per URL (closed in ``finally`` so listeners never carry over)
 
-SAFETY GATE (Pre-Phase 3):
-Until ``backend/app/scanner/egress_proxy.py`` exists AND passes all proxy/redirect/DNS-rebinding
-verification tests, ``browser.py`` enforces a strict fixture-only gate refusing any request
-outside the configured fixture hosts and port.
+SAFETY GATE (Pre-Phase 6):
+Even with ``EgressProxy`` wired to Chromium, the fixture-only scanner gate remains
+active in ``scans.py``, ``crawler.py``, and ``browser.py`` until Parts 3-4 and Phase 6
+safety tests pass.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from playwright.async_api import (
     Browser,
@@ -26,6 +30,7 @@ from playwright.async_api import (
     Playwright,
     Route,
     TimeoutError as PlaywrightTimeoutError,
+    WebSocketRoute,
     async_playwright,
 )
 
@@ -42,11 +47,17 @@ from app.config import (
     SETTLE_TIME_MS_CAP,
 )
 from app.scanner import url_policy
+from app.scanner.egress_proxy import BlockReason, EgressProxy, ProxyDecision
 
-_CHROMIUM_LAUNCH_ARGS = [
+CHROMIUM_LAUNCH_ARGS: tuple[str, ...] = (
+    "--proxy-bypass-list=<-loopback>",
     "--webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-]
+    "--disable-quic",
+    "--disable-background-networking",
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+)
+_BLOCK_REASON_VALUES = frozenset(reason.value for reason in BlockReason)
 
 
 @dataclass(frozen=True)
@@ -156,7 +167,7 @@ async def _validate_fixture_target(
 
 
 class BrowserSession:
-    """Per-scan headless Chromium session with isolated context and fixture-only route guard."""
+    """Per-scan headless Chromium session with per-scan EgressProxy and optional route guard."""
 
     def __init__(
         self,
@@ -165,11 +176,29 @@ class BrowserSession:
         allowed_port: int | None = None,
         headless: bool = True,
         user_agent: str = SCANNER_USER_AGENT,
+        proxy: EgressProxy | None = None,
+        route_guard_enabled: bool = True,
+        launch_args: tuple[str, ...] = CHROMIUM_LAUNCH_ARGS,
     ) -> None:
         self.allowed_hosts = allowed_hosts
         self.allowed_port = allowed_port
         self.headless = headless
         self.user_agent = user_agent
+        self._route_guard_enabled = route_guard_enabled
+        self._launch_args = tuple(launch_args)
+
+        self._owns_proxy = proxy is None
+        self._proxy: EgressProxy = (
+            proxy
+            if proxy is not None
+            else EgressProxy(
+                host="127.0.0.1",
+                port=0,
+                allow_localhost=None,
+                allowed_hosts=self.allowed_hosts,
+                allowed_port=_resolve_fixture_port(self.allowed_port),
+            )
+        )
 
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
@@ -182,6 +211,19 @@ class BrowserSession:
         self.context_closed: bool = False
         self.browser_closed: bool = False
         self.playwright_stopped: bool = False
+        self.proxy_stopped: bool = False
+
+    @property
+    def proxy(self) -> EgressProxy:
+        return self._proxy
+
+    @property
+    def proxy_decisions(self) -> tuple[ProxyDecision, ...]:
+        return self._proxy.decisions
+
+    @property
+    def launch_args(self) -> tuple[str, ...]:
+        return self._launch_args
 
     async def __aenter__(self) -> "BrowserSession":
         await self.start()
@@ -191,14 +233,20 @@ class BrowserSession:
         await self.close()
 
     async def start(self) -> None:
-        """Launch headless Chromium and create an isolated, cookie-free BrowserContext."""
+        """Start the per-scan EgressProxy, then launch Chromium and an isolated BrowserContext."""
         if self._context is not None:
             return
         try:
+            if self._owns_proxy:
+                await self._proxy.start()
+            if not self._proxy.is_running or self._proxy.port is None:
+                raise RuntimeError("Refusing to launch Chromium: EgressProxy is not running.")
+
             self._playwright = await async_playwright().start()
             self._browser = await self._playwright.chromium.launch(
                 headless=self.headless,
-                args=list(_CHROMIUM_LAUNCH_ARGS),
+                proxy={"server": self._proxy.proxy_url},
+                args=list(self._launch_args),
             )
             self._context = await self._browser.new_context(
                 user_agent=self.user_agent,
@@ -206,13 +254,15 @@ class BrowserSession:
                 accept_downloads=False,
                 ignore_https_errors=False,
             )
-            await self._context.route("**/*", self._route_guard)
+            if self._route_guard_enabled:
+                await self._context.route("**/*", self._route_guard)
+                await self._context.route_web_socket("**/*", self._websocket_route_guard)
         except Exception:
             await self.close()
             raise
 
     async def close(self) -> None:
-        """Close context, browser, and Playwright driver cleanly."""
+        """Close context, browser, and Playwright first, then stop the owned EgressProxy."""
         try:
             if self._context is not None:
                 try:
@@ -229,12 +279,19 @@ class BrowserSession:
                         self.browser_closed = not self._browser.is_connected()
                         self._browser = None
             finally:
-                if self._playwright is not None:
-                    try:
-                        await self._playwright.stop()
-                    finally:
-                        self.playwright_stopped = True
-                        self._playwright = None
+                try:
+                    if self._playwright is not None:
+                        try:
+                            await self._playwright.stop()
+                        finally:
+                            self.playwright_stopped = True
+                            self._playwright = None
+                finally:
+                    if self._owns_proxy:
+                        try:
+                            await self._proxy.stop()
+                        finally:
+                            self.proxy_stopped = not self._proxy.is_running
 
     def _record_block(self, route: Route, reason: str) -> None:
         req = route.request
@@ -252,8 +309,16 @@ class BrowserSession:
         except PlaywrightError:
             pass
 
+    async def _websocket_route_guard(self, ws_route: WebSocketRoute) -> None:
+        """Block page WebSockets in-browser for consistent capture (not a security boundary)."""
+        self.blocked_requests.append(ws_route.url)
+        try:
+            await ws_route.close(code=1008, reason="WebSockets blocked by scanner policy")
+        except PlaywrightError:
+            pass
+
     async def _route_guard(self, route: Route) -> None:
-        """Context-level pre-connection guard for fixture hosts/port, WebSockets, and 3xx Location."""
+        """Second-layer context route guard (calls only route.continue_() or route.abort())."""
         req = route.request
         req_url = req.url
 
@@ -273,36 +338,7 @@ class BrowserSession:
             return
 
         try:
-            # Inspect immediate 3xx Location headers before Chromium follows a redirect hop.
-            response = await route.fetch(max_redirects=0)
-        except PlaywrightError:
-            await self._abort_safely(route, "failed")
-            return
-
-        if 300 <= response.status < 400:
-            lower_headers = {k.lower(): v for k, v in response.headers.items()}
-            location = lower_headers.get("location")
-            if location:
-                redirect_target = urljoin(req_url, location)
-                redir_allowed, redir_reason = is_fixture_url_allowed(
-                    redirect_target,
-                    allowed_hosts=self.allowed_hosts,
-                    allowed_port=self.allowed_port,
-                )
-                if not redir_allowed:
-                    self._record_block(
-                        route,
-                        redir_reason or f"Blocked redirect target: {redirect_target}",
-                    )
-                    try:
-                        await response.dispose()
-                    except PlaywrightError:
-                        pass
-                    await self._abort_safely(route, "blockedbyclient")
-                    return
-
-        try:
-            await route.fulfill(response=response)
+            await route.continue_()
         except PlaywrightError:
             await self._abort_safely(route, "failed")
 
@@ -371,6 +407,39 @@ class BrowserSession:
                 )
 
             status_code = response.status if response is not None else None
+            if response is not None and status_code in (403, 502):
+                proxy_reason = {k.lower(): v for k, v in response.headers.items()}.get(
+                    "x-proxy-block-reason"
+                )
+                if proxy_reason in _BLOCK_REASON_VALUES and any(
+                    not d.allowed and d.reason == proxy_reason for d in self._proxy.decisions
+                ):
+                    if proxy_reason == BlockReason.UPSTREAM_CONNECT_FAILED.value:
+                        return PageVisitResult(
+                            requested_url=url,
+                            final_url=None,
+                            status_code=None,
+                            title=None,
+                            links=(),
+                            navigation_links=(),
+                            ok=False,
+                            blocked=False,
+                            http_error=False,
+                            navigation_error=f"Upstream connection failed: {proxy_reason}",
+                        )
+                    return PageVisitResult(
+                        requested_url=url,
+                        final_url=None,
+                        status_code=403,
+                        title=None,
+                        links=(),
+                        navigation_links=(),
+                        ok=False,
+                        blocked=True,
+                        http_error=False,
+                        navigation_error=f"EgressProxy blocked navigation: {proxy_reason}",
+                    )
+
             http_error = status_code is not None and status_code >= 400
             title = await page.title()
 

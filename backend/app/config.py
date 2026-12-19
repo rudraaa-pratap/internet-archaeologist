@@ -38,11 +38,31 @@ SCANNER_USER_AGENT = (
 FIXTURE_ALLOWED_HOSTS = ("127.0.0.1", "::1", "localhost")
 FIXTURE_ALLOWED_PORT = int(os.environ.get("FIXTURE_PORT", "8001"))
 
+# Public-target scanning gate (OFF by default; RELEASE BLOCKER until Phase 6 safety tests
+# and network-level egress rules pass — never enable in tests or relax fixture-only gates yet).
+ALLOW_PUBLIC_TARGETS = False
+PUBLIC_TARGETS_CONFIRM_ENV = "CONFIRM_PUBLIC_TARGET_EGRESS"
+PUBLIC_TARGETS_CONFIRM_VALUE = "I_ACCEPT_PUBLIC_EGRESS_RISK"
+
 
 def is_dev_allow_localhost() -> bool:
     """Return whether local fixture hosts are allowed for development/testing."""
     raw = os.environ.get("DEV_ALLOW_LOCALHOST", "")
     return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_public_targets_enabled() -> bool:
+    """Return True only when ALLOW_PUBLIC_TARGETS and explicit confirmation env vars are both set.
+
+    RELEASE BLOCKER: Do not enable or relax the fixture-only scanner gate until
+    Phase 6 safety tests and container/network egress firewall rules pass.
+    """
+    raw_flag = os.environ.get("ALLOW_PUBLIC_TARGETS", "")
+    flag_enabled = raw_flag.strip().lower() in {"1", "true", "yes", "on"}
+    if not (ALLOW_PUBLIC_TARGETS or flag_enabled):
+        return False
+    confirm = os.environ.get(PUBLIC_TARGETS_CONFIRM_ENV, "").strip()
+    return confirm == PUBLIC_TARGETS_CONFIRM_VALUE
 
 
 def get_database_url() -> str:
