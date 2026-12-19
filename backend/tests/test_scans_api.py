@@ -62,7 +62,8 @@ def api_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[tuple[
     monkeypatch.setattr(socket, "getaddrinfo", _mock_getaddrinfo)
     monkeypatch.delenv("DEV_ALLOW_LOCALHOST", raising=False)
 
-    app = create_app()
+    app = create_app(start_scans=False)
+    app.state.session_factory = TestingSessionLocal
 
     def _override_get_db():
         db = TestingSessionLocal()

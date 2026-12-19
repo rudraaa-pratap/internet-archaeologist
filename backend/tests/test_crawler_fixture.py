@@ -513,3 +513,64 @@ def test_crawl_commits_per_page_and_uses_non_blocking_dns(
     result = asyncio.run(_run())
     assert result.pages_visited == 3
     assert heartbeat_ticks >= 5
+
+
+def test_crawl_checks_cancel_event_at_boundary_before_visit(
+    fixture_server: tuple[str, int],
+    db_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancel arriving between the between-pages check and visit startup is caught before visit()."""
+    fixture_url, fixture_port = fixture_server
+    monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
+    monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", fixture_port)
+
+    from app.scanner import url_policy as url_policy_mod
+
+    orig_is_safe = url_policy_mod.is_safe_url
+    visit_calls: list[str] = []
+
+    async def _run() -> CrawlResult:
+        cancel_event = asyncio.Event()
+        between_page_checks = 0
+
+        def _should_cancel() -> bool:
+            nonlocal between_page_checks
+            between_page_checks += 1
+            return False
+
+        async def _boundary_is_safe(url: str, **kwargs) -> bool:
+            res = await orig_is_safe(url, **kwargs)
+            # When validating page #2 right after popping (after between-pages should_cancel),
+            # trigger cancel_event right before _visit_cancellable starts session.visit().
+            if between_page_checks >= 2 and url.endswith("/about"):
+                cancel_event.set()
+            return res
+
+        monkeypatch.setattr("app.scanner.url_policy.is_safe_url", _boundary_is_safe)
+
+        with db_session_factory() as db:
+            scan = _create_scan(db, f"{fixture_url}/", max_pages=20, max_depth=2, settle_time_ms=0)
+            async with BrowserSession(allowed_port=fixture_port) as session:
+                orig_visit = session.visit
+
+                async def _tracked_visit(url: str, **kwargs):
+                    visit_calls.append(url)
+                    return await orig_visit(url, **kwargs)
+
+                session.visit = _tracked_visit  # type: ignore[method-assign]
+                return await crawl(
+                    scan,
+                    db,
+                    browser_session=session,
+                    should_cancel=_should_cancel,
+                    cancel_event=cancel_event,
+                    allowed_port=fixture_port,
+                )
+
+    result = asyncio.run(_run())
+    assert result.status == "cancelled"
+    assert result.stop_reason == "cancelled"
+    assert result.pages_visited == 1
+    assert visit_calls == [f"{fixture_url}/"]
+    assert result.pages_queued == 4
