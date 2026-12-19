@@ -138,6 +138,7 @@ def test_visit_fixture_home_page_title_and_links(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fixture_url, fixture_port = fixture_server
+    monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", fixture_port)
 
     result: PageVisitResult = asyncio.run(visit(f"{fixture_url}/", settle_time_ms=200))
@@ -164,6 +165,7 @@ def test_visit_old_page_follows_redirect_to_redirect_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fixture_url, fixture_port = fixture_server
+    monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", fixture_port)
 
     result = asyncio.run(visit(f"{fixture_url}/old-page", settle_time_ms=100))
@@ -185,6 +187,7 @@ def test_visit_404_reports_http_error_separately_from_navigation_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fixture_url, fixture_port = fixture_server
+    monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", fixture_port)
 
     result = asyncio.run(visit(f"{fixture_url}/does-not-exist", settle_time_ms=0))
@@ -226,6 +229,7 @@ def test_redirect_to_disallowed_port_blocked_with_zero_connections(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     redir_port, trap_port, trap_hits = redirect_and_trap_env
+    monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", redir_port)
 
     result = asyncio.run(visit(f"http://127.0.0.1:{redir_port}/redir-to-trap", settle_time_ms=0))
@@ -242,6 +246,7 @@ def test_subresource_to_disallowed_port_aborted_with_zero_connections(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     redir_port, trap_port, trap_hits = redirect_and_trap_env
+    monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", redir_port)
 
     async def _run() -> tuple[PageVisitResult, list[str]]:
@@ -302,6 +307,7 @@ def test_visit_returns_redacted_links_while_preserving_navigation_links(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     redir_port, _, _ = redirect_and_trap_env
+    monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", redir_port)
 
     result = asyncio.run(visit(f"http://127.0.0.1:{redir_port}/secret-links", settle_time_ms=0))
@@ -320,6 +326,7 @@ def test_cleanup_after_success_navigation_failure_and_timeout(
     redir_port, _, _ = redirect_and_trap_env
 
     # 1. Cleanup after a successful visit
+    monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", fixture_port)
 
     async def _run_success() -> tuple[PageVisitResult, BrowserSession]:
