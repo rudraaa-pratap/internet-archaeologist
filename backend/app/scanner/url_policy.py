@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -16,6 +17,7 @@ from app.config import (
 )
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+HostResolver = Callable[[str, int], Awaitable[Sequence[tuple]]]
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,19 @@ class UrlPolicyResult:
     resolved_ips: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class HostPolicyResult:
+    """Outcome of validating and resolving a hostname or IP literal."""
+
+    allowed: bool
+    code: str | None = None
+    reason_code: str | None = None
+    message: str | None = None
+    resolved_ips: tuple[str, ...] = ()
+    offending_ip: str | None = None
+    is_fixture_target: bool = False
+
+
 def _is_ip_globally_routable(ip: IPAddress) -> bool:
     """Return True only if ip (and any IPv4-mapped address) is globally routable and non-multicast."""
     if not ip.is_global or ip.is_multicast:
@@ -37,6 +52,36 @@ def _is_ip_globally_routable(ip: IPAddress) -> bool:
         if not mapped.is_global or mapped.is_multicast:
             return False
     return True
+
+
+def is_ip_allowed_for_target(
+    ip: IPAddress,
+    *,
+    is_fixture_target: bool,
+) -> tuple[bool, str | None, str | None]:
+    """Check one IP address against the shared global/fixture IP policy.
+
+    Returns ``(allowed, reason_code, message)``.
+    """
+    if is_fixture_target:
+        is_plain_loopback = ip.is_loopback and not (
+            isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None
+        )
+        if not is_plain_loopback:
+            return (
+                False,
+                "NON_LOOPBACK_FIXTURE_IP",
+                f"Fixture target resolved to non-loopback IP '{ip}'.",
+            )
+        return True, None, None
+
+    if not _is_ip_globally_routable(ip):
+        return (
+            False,
+            "NON_GLOBAL_IP",
+            f"Target IP '{ip}' is not globally routable or is multicast.",
+        )
+    return True, None, None
 
 
 def _parse_ip_literal(host: str) -> IPAddress | None:
@@ -66,6 +111,140 @@ def _extract_ip_from_addrinfo(sockaddr: tuple) -> IPAddress:
     if "%" in raw_ip:
         raw_ip = raw_ip.split("%", 1)[0]
     return ipaddress.ip_address(raw_ip)
+
+
+async def default_host_resolver(hostname: str, port: int) -> Sequence[tuple]:
+    """Resolve hostname using socket.getaddrinfo in a worker thread."""
+    return await asyncio.to_thread(
+        socket.getaddrinfo,
+        hostname,
+        port,
+        proto=socket.IPPROTO_TCP,
+    )
+
+
+async def resolve_and_validate_host(
+    hostname: str,
+    port: int,
+    *,
+    allow_localhost: bool | None = None,
+    allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
+    allowed_port: int | None = None,
+    resolver: HostResolver | None = None,
+) -> HostPolicyResult:
+    """Validate a hostname/IP literal and perform a single DNS resolution if needed.
+
+    This is the single shared IP-policy entrypoint used by both ``validate_target_url``
+    and ``EgressProxy``.
+    """
+    normalized_host = hostname.lower().rstrip(".")
+    if not normalized_host:
+        return HostPolicyResult(
+            False,
+            code="INVALID_URL",
+            reason_code="INVALID_TARGET",
+            message="URL must include a valid hostname.",
+        )
+
+    if "%" in normalized_host:
+        return HostPolicyResult(
+            False,
+            code="BLOCKED_TARGET",
+            reason_code="INVALID_TARGET",
+            message="IPv6 zone identifiers are not allowed.",
+        )
+
+    if _is_obfuscated_ipv4(normalized_host):
+        return HostPolicyResult(
+            False,
+            code="BLOCKED_TARGET",
+            reason_code="INVALID_TARGET",
+            message="Non-canonical or obfuscated IPv4 hostnames are not allowed.",
+        )
+
+    dev_localhost = is_dev_allow_localhost() if allow_localhost is None else allow_localhost
+    resolved_allowed_port = FIXTURE_ALLOWED_PORT if allowed_port is None else allowed_port
+    allowed_host_set = {h.lower() for h in allowed_hosts}
+    is_fixture_target = (
+        dev_localhost and normalized_host in allowed_host_set and port == resolved_allowed_port
+    )
+
+    literal_ip = _parse_ip_literal(normalized_host)
+    if literal_ip is not None:
+        allowed_ip, reason_code, message = is_ip_allowed_for_target(
+            literal_ip,
+            is_fixture_target=is_fixture_target,
+        )
+        if not allowed_ip:
+            return HostPolicyResult(
+                False,
+                code="BLOCKED_TARGET",
+                reason_code=reason_code,
+                message=message,
+                offending_ip=str(literal_ip),
+                is_fixture_target=is_fixture_target,
+            )
+        return HostPolicyResult(
+            True,
+            resolved_ips=(str(literal_ip),),
+            is_fixture_target=is_fixture_target,
+        )
+
+    active_resolver = default_host_resolver if resolver is None else resolver
+    try:
+        infos = await active_resolver(normalized_host, port)
+    except OSError:
+        return HostPolicyResult(
+            False,
+            code="BLOCKED_TARGET",
+            reason_code="DNS_RESOLUTION_FAILED",
+            message=f"Could not resolve target hostname '{normalized_host}'.",
+            is_fixture_target=is_fixture_target,
+        )
+
+    if not infos:
+        return HostPolicyResult(
+            False,
+            code="BLOCKED_TARGET",
+            reason_code="DNS_RESOLUTION_FAILED",
+            message=f"No IP addresses resolved for hostname '{normalized_host}'.",
+            is_fixture_target=is_fixture_target,
+        )
+
+    resolved: list[str] = []
+    for info in infos:
+        try:
+            ip = _extract_ip_from_addrinfo(info[4])
+        except (ValueError, IndexError, TypeError):
+            return HostPolicyResult(
+                False,
+                code="BLOCKED_TARGET",
+                reason_code="DNS_RESOLUTION_FAILED",
+                message="Hostname resolved to an invalid IP address.",
+                is_fixture_target=is_fixture_target,
+            )
+
+        allowed_ip, reason_code, message = is_ip_allowed_for_target(
+            ip,
+            is_fixture_target=is_fixture_target,
+        )
+        if not allowed_ip:
+            return HostPolicyResult(
+                False,
+                code="BLOCKED_TARGET",
+                reason_code=reason_code,
+                message=message,
+                offending_ip=str(ip),
+                is_fixture_target=is_fixture_target,
+            )
+        if str(ip) not in resolved:
+            resolved.append(str(ip))
+
+    return HostPolicyResult(
+        True,
+        resolved_ips=tuple(resolved),
+        is_fixture_target=is_fixture_target,
+    )
 
 
 async def validate_target_url(
@@ -123,88 +302,20 @@ async def validate_target_url(
 
     effective_port = explicit_port if explicit_port is not None else (443 if scheme == "https" else 80)
 
-    hostname = parsed.hostname.lower().rstrip(".")
-    if not hostname:
-        return UrlPolicyResult(False, "INVALID_URL", "URL must include a valid hostname.")
-
-    if "%" in hostname:
-        return UrlPolicyResult(False, "BLOCKED_TARGET", "IPv6 zone identifiers are not allowed.")
-
-    if _is_obfuscated_ipv4(hostname):
-        return UrlPolicyResult(
-            False,
-            "BLOCKED_TARGET",
-            "Non-canonical or obfuscated IPv4 hostnames are not allowed.",
-        )
-
-    dev_localhost = is_dev_allow_localhost() if allow_localhost is None else allow_localhost
-    resolved_allowed_port = FIXTURE_ALLOWED_PORT if allowed_port is None else allowed_port
-    allowed_host_set = {h.lower() for h in allowed_hosts}
-    is_fixture_target = (
-        dev_localhost and hostname in allowed_host_set and effective_port == resolved_allowed_port
+    host_result = await resolve_and_validate_host(
+        parsed.hostname,
+        effective_port,
+        allow_localhost=allow_localhost,
+        allowed_hosts=allowed_hosts,
+        allowed_port=allowed_port,
     )
-
-    literal_ip = _parse_ip_literal(hostname)
-    if literal_ip is not None:
-        if is_fixture_target:
-            if literal_ip.is_loopback and literal_ip.ipv4_mapped is None if isinstance(literal_ip, ipaddress.IPv6Address) else literal_ip.is_loopback:
-                return UrlPolicyResult(True, resolved_ips=(str(literal_ip),))
-        if not _is_ip_globally_routable(literal_ip):
-            return UrlPolicyResult(
-                False,
-                "BLOCKED_TARGET",
-                f"Target IP '{literal_ip}' is not globally routable.",
-            )
-        return UrlPolicyResult(True, resolved_ips=(str(literal_ip),))
-
-    try:
-        infos = await asyncio.to_thread(
-            socket.getaddrinfo,
-            hostname,
-            effective_port,
-            proto=socket.IPPROTO_TCP,
-        )
-    except OSError:
+    if not host_result.allowed:
         return UrlPolicyResult(
             False,
-            "BLOCKED_TARGET",
-            f"Could not resolve target hostname '{hostname}'.",
+            host_result.code or "BLOCKED_TARGET",
+            host_result.message,
         )
-
-    if not infos:
-        return UrlPolicyResult(
-            False,
-            "BLOCKED_TARGET",
-            f"No IP addresses resolved for hostname '{hostname}'.",
-        )
-
-    resolved: list[str] = []
-    for info in infos:
-        try:
-            ip = _extract_ip_from_addrinfo(info[4])
-        except ValueError:
-            return UrlPolicyResult(False, "BLOCKED_TARGET", "Hostname resolved to an invalid IP address.")
-
-        if is_fixture_target:
-            is_plain_loopback = ip.is_loopback and not (
-                isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None
-            )
-            if not is_plain_loopback:
-                return UrlPolicyResult(
-                    False,
-                    "BLOCKED_TARGET",
-                    f"Fixture hostname '{hostname}' resolved to non-loopback IP '{ip}'.",
-                )
-        elif not _is_ip_globally_routable(ip):
-            return UrlPolicyResult(
-                False,
-                "BLOCKED_TARGET",
-                f"Hostname '{hostname}' resolved to non-global or multicast IP '{ip}'.",
-            )
-        if str(ip) not in resolved:
-            resolved.append(str(ip))
-
-    return UrlPolicyResult(True, resolved_ips=tuple(resolved))
+    return UrlPolicyResult(True, resolved_ips=host_result.resolved_ips)
 
 
 async def is_safe_url(
