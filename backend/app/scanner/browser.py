@@ -317,7 +317,7 @@ class BrowserSession:
         if self._context is None:
             raise RuntimeError("BrowserSession must be started before calling visit().")
 
-        clamped_timeout = _clamp_int(page_timeout_ms, MIN_PAGE_TIMEOUT_MS, PAGE_TIMEOUT_MS_CAP)
+        clamped_timeout = _clamp_int(page_timeout_ms, 1, PAGE_TIMEOUT_MS_CAP)
         clamped_settle = _clamp_int(settle_time_ms, MIN_SETTLE_TIME_MS, SETTLE_TIME_MS_CAP)
 
         allowed, reason = await _validate_fixture_target(
