@@ -114,3 +114,28 @@ class ScanStatusResponse(BaseModel):
     warnings: list[str]
     cancel_requested: bool
     error: str | None
+
+
+class ScanCancelResponse(BaseModel):
+    scan_id: str
+    status: str
+    cancel_requested: bool
+
+
+class PageOut(BaseModel):
+    id: int
+    url: str
+    norm_key: str
+    title: str | None
+    depth: int
+    status: str
+    visited_at: datetime | None
+    links_json: list[str]
+
+
+class ScanPagesResponse(BaseModel):
+    scan_id: str
+    total: int
+    limit: int
+    offset: int
+    items: list[PageOut]

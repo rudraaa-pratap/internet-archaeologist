@@ -8,6 +8,7 @@ Navigation vs. storage boundary:
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import deque
 from collections.abc import Callable
@@ -121,6 +122,7 @@ async def crawl(
     *,
     browser_session: BrowserSession | None = None,
     should_cancel: Callable[[], bool] | None = None,
+    cancel_event: asyncio.Event | None = None,
     total_timeout_s: float = SCAN_TOTAL_TIMEOUT_S,
     allow_localhost: bool | None = None,
     allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
@@ -248,164 +250,260 @@ async def crawl(
         else BrowserSession(allowed_hosts=allowed_hosts, allowed_port=resolved_port)
     )
 
-    try:
-        if owns_session:
-            await session.start()
+    async def _visit_cancellable(
+        url: str, *, page_timeout_ms_arg: int, settle_time_ms_arg: int
+    ):
+        # Before starting each visit, check cancel_event so a cancel arriving between
+        # the between-page check and visit startup is never missed.
+        if cancel_event is not None and cancel_event.is_set():
+            return None
 
-        await _enqueue_candidate(scan.start_url, 0)
-        db.commit()
-
-        while queue:
-            if should_cancel is not None and should_cancel():
-                stop_reason = "cancelled"
-                break
-
-            if visited_count >= max_pages:
-                stop_reason = "max_pages"
-                break
-
-            remaining_s = deadline - time.monotonic()
-            if remaining_s <= 0:
-                stop_reason = "timeout"
-                break
-
-            real_url, norm_key, depth = queue.popleft()
-
-            # Deduplicate again when popping (e.g. if a redirect landed on this URL earlier).
-            if norm_key in popped_keys or norm_key in visited_final_keys:
-                existing = pages_by_key.get(norm_key)
-                if existing is not None and existing.status == "queued":
-                    db.delete(existing)
-                    pages_by_key.pop(norm_key, None)
-                    db.commit()
-                continue
-            popped_keys.add(norm_key)
-
-            if not in_scope(real_url, scan):
-                _upsert_page(
-                    db,
-                    pages_by_key,
-                    scan_id=scan.id,
-                    real_url=real_url,
-                    norm_key=norm_key,
-                    depth=depth,
-                    status="skipped",
-                    links_json=[],
-                )
-                skipped_count += 1
-                db.commit()
-                continue
-
-            safe_before = await url_policy.is_safe_url(
-                real_url,
-                allow_localhost=allow_localhost,
-                allowed_hosts=allowed_hosts,
-                allowed_port=resolved_port,
+        if cancel_event is None:
+            return await session.visit(
+                url,
+                page_timeout_ms=page_timeout_ms_arg,
+                settle_time_ms=settle_time_ms_arg,
             )
-            if not safe_before:
-                _upsert_page(
-                    db,
-                    pages_by_key,
-                    scan_id=scan.id,
-                    real_url=real_url,
-                    norm_key=norm_key,
-                    depth=depth,
-                    status="skipped",
-                    links_json=[],
-                )
-                skipped_count += 1
-                db.commit()
-                continue
 
-            remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
-            effective_timeout_ms = min(page_timeout_ms, remaining_ms)
-            effective_settle_ms = min(settle_time_ms, max(0, remaining_ms - 50))
+        visit_task = asyncio.create_task(
+            session.visit(
+                url,
+                page_timeout_ms=page_timeout_ms_arg,
+                settle_time_ms=settle_time_ms_arg,
+            )
+        )
+        # During a visit, ONLY cancel_event is watched (never poll should_cancel()).
+        watch_task = asyncio.create_task(cancel_event.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {visit_task, watch_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if watch_task in done and not visit_task.done():
+                visit_task.cancel()
+                try:
+                    await visit_task
+                except asyncio.CancelledError:
+                    pass
+                return None
+            return await visit_task
+        finally:
+            if not watch_task.done():
+                watch_task.cancel()
+                try:
+                    await watch_task
+                except asyncio.CancelledError:
+                    pass
 
-            try:
-                visit_result = await session.visit(
+    completed_loop = False
+    try:
+        if cancel_event is not None and cancel_event.is_set():
+            stop_reason = "cancelled"
+        else:
+            if owns_session:
+                await session.start()
+
+            await _enqueue_candidate(scan.start_url, 0)
+            db.commit()
+
+            while queue:
+                # Between pages, should_cancel() is the only cancellation check.
+                if should_cancel is not None and should_cancel():
+                    stop_reason = "cancelled"
+                    break
+
+                if visited_count >= max_pages:
+                    stop_reason = "max_pages"
+                    break
+
+                remaining_s = deadline - time.monotonic()
+                if remaining_s <= 0:
+                    stop_reason = "timeout"
+                    break
+
+                real_url, norm_key, depth = queue.popleft()
+
+                # Deduplicate again when popping (e.g. if a redirect landed on this URL earlier).
+                if norm_key in popped_keys or norm_key in visited_final_keys:
+                    existing = pages_by_key.get(norm_key)
+                    if existing is not None and existing.status == "queued":
+                        db.delete(existing)
+                        pages_by_key.pop(norm_key, None)
+                        db.commit()
+                    continue
+                popped_keys.add(norm_key)
+
+                if not in_scope(real_url, scan):
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="skipped",
+                        links_json=[],
+                    )
+                    skipped_count += 1
+                    db.commit()
+                    continue
+
+                safe_before = await url_policy.is_safe_url(
                     real_url,
-                    page_timeout_ms=effective_timeout_ms,
-                    settle_time_ms=effective_settle_ms,
-                )
-            except Exception:
-                _upsert_page(
-                    db,
-                    pages_by_key,
-                    scan_id=scan.id,
-                    real_url=real_url,
-                    norm_key=norm_key,
-                    depth=depth,
-                    status="failed",
-                    links_json=[],
-                )
-                failed_count += 1
-                db.commit()
-                if time.monotonic() >= deadline:
-                    timed_out_by_scan_budget = True
-                continue
-
-            if visit_result.blocked:
-                _upsert_page(
-                    db,
-                    pages_by_key,
-                    scan_id=scan.id,
-                    real_url=real_url,
-                    norm_key=norm_key,
-                    depth=depth,
-                    status="skipped",
-                    links_json=[],
-                )
-                skipped_count += 1
-                db.commit()
-                continue
-
-            if visit_result.navigation_error is not None or visit_result.final_url is None:
-                _upsert_page(
-                    db,
-                    pages_by_key,
-                    scan_id=scan.id,
-                    real_url=real_url,
-                    norm_key=norm_key,
-                    depth=depth,
-                    status="failed",
-                    links_json=[],
-                )
-                failed_count += 1
-                db.commit()
-                if time.monotonic() >= deadline:
-                    timed_out_by_scan_budget = True
-                continue
-
-            final_url = visit_result.final_url
-            try:
-                final_key = normalize(final_url)
-            except ValueError:
-                _upsert_page(
-                    db,
-                    pages_by_key,
-                    scan_id=scan.id,
-                    real_url=real_url,
-                    norm_key=norm_key,
-                    depth=depth,
-                    status="skipped",
-                    links_json=[],
-                )
-                skipped_count += 1
-                db.commit()
-                continue
-
-            # Re-validate the final post-redirect URL against scope, safety policy, and dedupe.
-            final_in_scope = in_scope(final_url, scan)
-            final_safe = False
-            if final_in_scope:
-                final_safe = await url_policy.is_safe_url(
-                    final_url,
                     allow_localhost=allow_localhost,
                     allowed_hosts=allowed_hosts,
                     allowed_port=resolved_port,
                 )
+                if not safe_before:
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="skipped",
+                        links_json=[],
+                    )
+                    skipped_count += 1
+                    db.commit()
+                    continue
 
-            if not final_in_scope or not final_safe:
+                remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+                effective_timeout_ms = min(page_timeout_ms, remaining_ms)
+                effective_settle_ms = min(settle_time_ms, max(0, remaining_ms - 50))
+
+                try:
+                    visit_result = await _visit_cancellable(
+                        real_url,
+                        page_timeout_ms_arg=effective_timeout_ms,
+                        settle_time_ms_arg=effective_settle_ms,
+                    )
+                except Exception:
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="failed",
+                        links_json=[],
+                    )
+                    failed_count += 1
+                    db.commit()
+                    if time.monotonic() >= deadline:
+                        timed_out_by_scan_budget = True
+                    continue
+
+                if visit_result is None:
+                    stop_reason = "cancelled"
+                    break
+
+                if visit_result.blocked:
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="skipped",
+                        links_json=[],
+                    )
+                    skipped_count += 1
+                    db.commit()
+                    continue
+
+                if visit_result.navigation_error is not None or visit_result.final_url is None:
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="failed",
+                        links_json=[],
+                    )
+                    failed_count += 1
+                    db.commit()
+                    if time.monotonic() >= deadline:
+                        timed_out_by_scan_budget = True
+                    continue
+
+                final_url = visit_result.final_url
+                try:
+                    final_key = normalize(final_url)
+                except ValueError:
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="skipped",
+                        links_json=[],
+                    )
+                    skipped_count += 1
+                    db.commit()
+                    continue
+
+                # Re-validate the final post-redirect URL against scope, safety policy, and dedupe.
+                final_in_scope = in_scope(final_url, scan)
+                final_safe = False
+                if final_in_scope:
+                    final_safe = await url_policy.is_safe_url(
+                        final_url,
+                        allow_localhost=allow_localhost,
+                        allowed_hosts=allowed_hosts,
+                        allowed_port=resolved_port,
+                    )
+
+                if not final_in_scope or not final_safe:
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="skipped",
+                        links_json=[],
+                    )
+                    skipped_count += 1
+                    db.commit()
+                    continue
+
+                if final_key in visited_final_keys:
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="skipped",
+                        title=visit_result.title,
+                        links_json=list(visit_result.links),
+                    )
+                    skipped_count += 1
+                    db.commit()
+                    continue
+
+                visited_final_keys.add(final_key)
+                seen.add(final_key)
+                distinct_final_urls.append(redact_url(final_url))
+
+                # If the redirect target was separately queued and not yet visited, remove its
+                # redundant queued row so it is never fetched a second time.
+                if final_key != norm_key:
+                    redundant_queued = pages_by_key.get(final_key)
+                    if redundant_queued is not None and redundant_queued.status == "queued":
+                        db.delete(redundant_queued)
+                        pages_by_key.pop(final_key, None)
+
                 _upsert_page(
                     db,
                     pages_by_key,
@@ -413,60 +511,24 @@ async def crawl(
                     real_url=real_url,
                     norm_key=norm_key,
                     depth=depth,
-                    status="skipped",
-                    links_json=[],
-                )
-                skipped_count += 1
-                db.commit()
-                continue
-
-            if final_key in visited_final_keys:
-                _upsert_page(
-                    db,
-                    pages_by_key,
-                    scan_id=scan.id,
-                    real_url=real_url,
-                    norm_key=norm_key,
-                    depth=depth,
-                    status="skipped",
+                    status="visited",
                     title=visit_result.title,
+                    visited_at=datetime.now(timezone.utc),
                     links_json=list(visit_result.links),
                 )
-                skipped_count += 1
+                visited_count += 1
+
+                for child_real_url in visit_result.navigation_links:
+                    await _enqueue_candidate(child_real_url, depth + 1)
+
                 db.commit()
-                continue
 
-            visited_final_keys.add(final_key)
-            seen.add(final_key)
-            distinct_final_urls.append(redact_url(final_url))
+        completed_loop = True
+    finally:
+        if owns_session:
+            await session.close()
 
-            # If the redirect target was separately queued and not yet visited, remove its
-            # redundant queued row so it is never fetched a second time.
-            if final_key != norm_key:
-                redundant_queued = pages_by_key.get(final_key)
-                if redundant_queued is not None and redundant_queued.status == "queued":
-                    db.delete(redundant_queued)
-                    pages_by_key.pop(final_key, None)
-
-            _upsert_page(
-                db,
-                pages_by_key,
-                scan_id=scan.id,
-                real_url=real_url,
-                norm_key=norm_key,
-                depth=depth,
-                status="visited",
-                title=visit_result.title,
-                visited_at=datetime.now(timezone.utc),
-                links_json=list(visit_result.links),
-            )
-            visited_count += 1
-
-            for child_real_url in visit_result.navigation_links:
-                await _enqueue_candidate(child_real_url, depth + 1)
-
-            db.commit()
-
+    if completed_loop:
         queued_count = sum(1 for p in pages_by_key.values() if p.status == "queued")
 
         if stop_reason is None and timed_out_by_scan_budget:
@@ -506,9 +568,6 @@ async def crawl(
 
         scan.finished_at = datetime.now(timezone.utc)
         db.commit()
-    finally:
-        if owns_session:
-            await session.close()
 
     return CrawlResult(
         scan_id=scan.id,

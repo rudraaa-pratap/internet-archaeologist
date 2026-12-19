@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
@@ -9,27 +10,46 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api.scans import ApiError, router as scans_router
+from app.api.results import router as results_router
+from app.api.scans import (
+    ApiError,
+    ScanCoordinator,
+    recover_interrupted_scans,
+    router as scans_router,
+)
 from app.db import init_db
-
-
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    init_db()
-    yield
 
 
 def _error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
     return {"error": {"code": code, "message": message}}
 
 
-def create_app() -> FastAPI:
+def create_app(*, start_scans: bool = True) -> FastAPI:
     """Create and configure the FastAPI application."""
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        if getattr(application.state, "session_factory", None) is None:
+            init_db()
+        recover_interrupted_scans(application)
+        try:
+            yield
+        finally:
+            coordinator: ScanCoordinator = application.state.scan_coordinator
+            task = coordinator.active_task
+            if task is not None and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except BaseException:
+                    pass
+
     application = FastAPI(
         title="Internet Archaeologist API",
         version="0.1.0",
         lifespan=lifespan,
     )
+    application.state.scan_coordinator = ScanCoordinator(start_scans=start_scans)
 
     @application.exception_handler(ApiError)
     async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
@@ -62,6 +82,7 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(scans_router)
+    application.include_router(results_router)
     return application
 
 
