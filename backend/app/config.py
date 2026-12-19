@@ -30,6 +30,9 @@ MAX_REQUESTS_PER_PAGE = 500
 MAX_CONCURRENT_SCANS = 1
 RETENTION_DAYS = 7
 ALLOWED_SCHEMES = ("http", "https")
+SCANNER_USER_AGENT = (
+    "InternetArchaeologist/0.1 (+https://github.com/rudraaa-pratap/internet-archaeologist; MVP-scanner)"
+)
 
 # Localhost development gate (OFF by default; never enable in production)
 FIXTURE_ALLOWED_HOSTS = ("127.0.0.1", "::1", "localhost")
