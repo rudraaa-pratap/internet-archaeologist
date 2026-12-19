@@ -170,6 +170,7 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 - `same_origin` is strict equality on `(scheme, host, port)` (using normalized default ports 80/443 when comparing).
 - `norm_key` lowercases the host, strips fragments, drops default ports, strips `utm_*`, `fbclid`, and `gclid` query parameters, and preserves remaining query parameters in a canonicalized form.
 - Redaction replaces the value of any query parameter whose key contains (case-insensitively) `token`, `key`, `auth`, `session`, `password`, `secret`, `code`, or `signature` with `[REDACTED]`—applied to `requests.url`, `pages.url`, `pages.links_json`, and redirect URLs before persistence.
+- Note: Substring-based redaction will also redact benign parameters such as `keyword` (contains `key`) and `zipcode` (contains `code`), which can merge pages in `norm_key` deduplication that differ only in those values; this is accepted for the MVP.
 
 ### Safety, Redirect Hops, DNS Rebinding & Code Bug Fixes
 - **IP validation**: reject any resolved IP where `not ip.is_global or ip.is_multicast` (and for IPv6 addresses, also check `ip.ipv4_mapped` against the same rule). `DEV_ALLOW_LOCALHOST` defaults to `False` and, when enabled, permits only the configured fixture hosts and ports.
