@@ -72,4 +72,12 @@ From `backend/`:
 ../.venv/bin/pytest -v
 ```
 
+---
+
+## Phase 2: Browser Scanner (Fixture-Only Safety Gate)
+
+- `POST /api/scans` starts a background crawl using an isolated headless Chromium context (`service_workers="block"`, no persistent profile, no stored cookies), `POST /api/scans/{id}/cancel` cancels queued/running scans, and `GET /api/scans/{id}/pages` returns paginated discovered pages.
+- **Pre-Phase 3 safety gate:** Until the Phase 3 local filtering IP-pinning egress proxy (`backend/app/scanner/egress_proxy.py`) is implemented and all of its verification tests pass, the scanner only visits configured fixture hosts and port (`127.0.0.1`, `localhost`, `::1` on `FIXTURE_PORT`). Any valid non-fixture public URL submitted to `POST /api/scans` fails immediately without launching a browser with error `"Non-fixture targets are disabled until the egress proxy is implemented"`.
+
+
 
