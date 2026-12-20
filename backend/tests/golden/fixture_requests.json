@@ -1,0 +1,318 @@
+{
+  "pages": [
+    {
+      "url_path": "/",
+      "depth": 0,
+      "status": "visited",
+      "title": "Fixture Home — Internet Archaeologist"
+    },
+    {
+      "url_path": "/about",
+      "depth": 1,
+      "status": "visited",
+      "title": "About — Fixture Site"
+    },
+    {
+      "url_path": "/blog",
+      "depth": 1,
+      "status": "visited",
+      "title": "Blog — Fixture Site"
+    },
+    {
+      "url_path": "/contact",
+      "depth": 1,
+      "status": "visited",
+      "title": "Contact — Fixture Site"
+    },
+    {
+      "url_path": "/old-page",
+      "depth": 1,
+      "status": "visited",
+      "title": "Redirect Target — Fixture Site"
+    }
+  ],
+  "requests": [
+    {
+      "page_path": "/",
+      "url": "http://127.0.0.1:<PORT>/",
+      "method": "GET",
+      "resource_type": "document",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/",
+      "url": "http://127.0.0.1:<PORT>/api/mock-data",
+      "method": "GET",
+      "resource_type": "fetch",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/",
+      "url": "http://127.0.0.1:<PORT>/static/app.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/",
+      "url": "http://127.0.0.1:<PORT>/static/banner.svg",
+      "method": "GET",
+      "resource_type": "image",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/",
+      "url": "http://127.0.0.1:<PORT>/static/logo.svg",
+      "method": "GET",
+      "resource_type": "image",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/",
+      "url": "http://127.0.0.1:<PORT>/static/missing.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 404,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/",
+      "url": "http://127.0.0.1:<PORT>/static/style.css",
+      "method": "GET",
+      "resource_type": "stylesheet",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/",
+      "url": "http://localhost:<PORT>/third-party/tracker.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/about",
+      "url": "http://127.0.0.1:<PORT>/about",
+      "method": "GET",
+      "resource_type": "document",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/about",
+      "url": "http://127.0.0.1:<PORT>/static/app.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/about",
+      "url": "http://127.0.0.1:<PORT>/static/logo.svg",
+      "method": "GET",
+      "resource_type": "image",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/about",
+      "url": "http://127.0.0.1:<PORT>/static/style.css",
+      "method": "GET",
+      "resource_type": "stylesheet",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/about",
+      "url": "http://localhost:<PORT>/third-party/tracker.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/blog",
+      "url": "http://127.0.0.1:<PORT>/blog",
+      "method": "GET",
+      "resource_type": "document",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/blog",
+      "url": "http://127.0.0.1:<PORT>/static/app.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/blog",
+      "url": "http://127.0.0.1:<PORT>/static/banner.svg",
+      "method": "GET",
+      "resource_type": "image",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/blog",
+      "url": "http://127.0.0.1:<PORT>/static/style.css",
+      "method": "GET",
+      "resource_type": "stylesheet",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/blog",
+      "url": "http://localhost:<PORT>/third-party/tracker.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/contact",
+      "url": "http://127.0.0.1:<PORT>/contact",
+      "method": "GET",
+      "resource_type": "document",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/contact",
+      "url": "http://127.0.0.1:<PORT>/static/app.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/contact",
+      "url": "http://127.0.0.1:<PORT>/static/style.css",
+      "method": "GET",
+      "resource_type": "stylesheet",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/contact",
+      "url": "http://localhost:<PORT>/third-party/tracker.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/old-page",
+      "url": "http://127.0.0.1:<PORT>/old-page",
+      "method": "GET",
+      "resource_type": "document",
+      "status_code": 302,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/old-page",
+      "url": "http://127.0.0.1:<PORT>/redirect-target",
+      "method": "GET",
+      "resource_type": "document",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": 22
+    },
+    {
+      "page_path": "/old-page",
+      "url": "http://127.0.0.1:<PORT>/static/app.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/old-page",
+      "url": "http://127.0.0.1:<PORT>/static/style.css",
+      "method": "GET",
+      "resource_type": "stylesheet",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    },
+    {
+      "page_path": "/old-page",
+      "url": "http://localhost:<PORT>/third-party/tracker.js",
+      "method": "GET",
+      "resource_type": "script",
+      "status_code": 200,
+      "blocked": false,
+      "failed": false,
+      "redirected_from": null
+    }
+  ],
+  "domains": [
+    {
+      "hostname": "127.0.0.1",
+      "registrable_domain": "127.0.0.1",
+      "is_first_party": true
+    },
+    {
+      "hostname": "localhost",
+      "registrable_domain": "localhost",
+      "is_first_party": false
+    }
+  ]
+}

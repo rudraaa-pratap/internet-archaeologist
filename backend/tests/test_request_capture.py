@@ -1279,7 +1279,7 @@ def test_get_scan_api_reports_real_requests_captured(
             )
         assert db_count >= 13
         assert body["counters"]["requests_captured"] == db_count
-        assert body["counters"]["domains"] == 0
+        assert body["counters"]["domains"] == 2
     finally:
         stop_uvicorn_in_thread(server, thread, api_sockets)
         assert _get_descendant_browser_pids() == []

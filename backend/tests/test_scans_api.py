@@ -319,7 +319,13 @@ def test_post_and_get_scan_persists_clamped_config_and_warnings(
     assert body["start_url"] == "https://example.com/"
     assert body["config"] == created["config"]
     assert body["warnings"] == created["warnings"]
-    assert body["counters"] == {"pages_visited": 0, "requests_captured": 0, "domains": 0}
+    assert body["counters"] == {
+        "pages_visited": 0,
+        "requests_captured": 0,
+        "domains": 0,
+        "blocked_requests": 0,
+        "failed_requests": 0,
+    }
     assert body["elapsed_ms"] is None
     assert body["cancel_requested"] is False
 
