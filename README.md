@@ -109,3 +109,68 @@ You can compare the scanner's stored request rows for one fixture page against C
 
 
 
+
+---
+
+## Phase 4: Evidence-Backed Graph & Results APIs
+
+Every scan builds its derived rows before the terminal status is committed: `domains` from stored requests, then `nodes` and deduplicated `edges` from stored pages/links/requests. Graph builds are offline (no browser and no new network traffic) and can be re-run; failures or timeouts are recorded as scan warnings and never mask the scan result or delay releasing the single scan slot.
+
+### Results endpoints (from `backend/`)
+Start the fixture server (`python fixtures/test-site/server.py`) and the API with the dev fixture gate:
+```bash
+DEV_ALLOW_LOCALHOST=true ../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+Create a fixture scan, then query results (replace `<SCAN_ID>`):
+```bash
+SCAN_ID=$(curl -s -X POST http://127.0.0.1:8000/api/scans \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"http://127.0.0.1:8001/","max_pages":20,"max_depth":2,"settle_time_ms":400}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["scan_id"])')
+
+curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/pages"
+curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/requests?limit=50&offset=0&resource_type=script&status_code=200"
+curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/graph"
+curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/graph?view=expanded&domain=127.0.0.1"
+curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
+```
+
+- `GET /api/scans/{id}/requests` — paginated (`limit` default `100`, max `500`; `offset` default `0`) requests ordered by `id ASC`, each including `page_url` and `page_title`. Filters are ANDed: `domain` (matches hostname or registrable domain), `resource_type`, `status_code`, and `page_id`. Response shape: `{scan_id, total, limit, offset, items}`.
+- `GET /api/scans/{id}/graph` — stored graph in `view=overview` (default) or `view=expanded&domain=<domain>`. Response shape: `{scan_id, status, view, domain, nodes, edges}`. Non-terminal scans return `200` with whatever graph is stored (often empty); unknown scans return `404 SCAN_NOT_FOUND`. Other errors are `400` with `INVALID_VIEW`, `DOMAIN_REQUIRED`, or `UNKNOWN_DOMAIN`.
+- `GET /api/scans/{id}/export` — full JSON export: redacted scan metadata (`id`, `start_url`, status, timestamps, `elapsed_ms`, error, cancellation flag, warnings), stored `config`, `environment` (`null` until Phase 6 browser-version capture), a static human-readable `limitations` statement, all `pages`, `requests`, `domains`, and the complete `graph` (all nodes and edges). It never exposes cookies, auth headers, or unredacted sensitive query values.
+
+### Graph vocabulary
+- **Nodes** are unique per scan by `stable_key`:
+  - `page` → `page:<norm_key>` for in-scope pages, with `{url, norm_key, depth, status}` metadata.
+  - `domain` → `domain:<registrable_domain>` (hostname fallback, e.g. `127.0.0.1`/`localhost`), collapsing subdomains into one node with `{hostnames, is_first_party}` metadata.
+  - `resource` → `resource:<normalized redacted URL>` for distinct non-document HTTP(S) request URLs (including blocked/failed requests), with `{norm_key, url, resource_types, hostname, registrable_domain, is_first_party}` metadata. `document` requests represent pages and are excluded from resource nodes/edges but still provide `DOMAIN_USED_BY_PAGE` evidence. `data:`, `blob:`, and `about:` URLs are skipped.
+- **Edges** are deduplicated by `(source_id, target_id, relation)` with `metadata: {"count": N}`; every edge has exactly one evidence reference (`request_id` XOR `evidence_page_id`):
+  - `PAGE_LINKS_TO` (page → page, evidence `evidence_page_id` from the source page's stored internal links)
+  - `DOMAIN_USED_BY_PAGE` (page → domain, evidence `request_id`)
+  - `PAGE_REQUESTED` (page → resource, evidence `request_id`)
+  - `RESOURCE_HOSTED_ON` (resource → domain, evidence `request_id`)
+- **Views & filters:**
+  - `view=overview` returns page + domain nodes and only `PAGE_LINKS_TO` / `DOMAIN_USED_BY_PAGE` edges (fixture: 7 nodes vs. 27 requests).
+  - `view=expanded&domain=<domain>` additionally returns resource nodes hosted on that domain (`domain` accepts the registrable domain or a hostname mapped to it) plus that domain's `PAGE_REQUESTED` / `RESOURCE_HOSTED_ON` edges.
+  - `first_party=true|false` filters domain/resource nodes and incident edges by first-party status.
+  - `resource_type=<type>` filters resource nodes (and incident edges) by observed resource type when `view=expanded`.
+
+### Golden fixtures & checks
+- `backend/tests/golden/fixture_requests.json` stores the deterministic id-free fixture request trace (pages with links, requests, domains).
+- `backend/tests/golden/fixture_graph.json` stores the canonical golden graph (stable keys, relation, evidence kind, count; no ids, timings, or sizes; port replaced with `<PORT>`).
+- Regenerate from `backend/` (dry-run by default; `--confirm` rewrites):
+  ```bash
+  ../.venv/bin/python scripts/regenerate_golden_trace.py --confirm
+  ../.venv/bin/python scripts/regenerate_golden_graph.py --confirm
+  ```
+- Check a populated database for leaked secrets (the script exits `0` when clean):
+  ```bash
+  ../.venv/bin/python scripts/scan_db_for_secrets.py data/archaeologist.db
+  ```
+
+### Known limits
+- Results are **observed only** from one browser session: no response bodies, cookies, or auth headers are stored, and sensitive query parameter values are redacted before persistence.
+- Service workers and WebSockets are blocked; non-proxied UDP/WebRTC is mitigated but assumed. Browser background traffic and closed-popup/pages beyond `max_pages`/`max_depth` are not recorded.
+- `started_ms`/`duration_ms` are approximate event-arrival timings and `size_bytes` may be `null`; blocked requests store `status_code: null`, `blocked: true`, and a fixed reason code.
+- Public scanning remains disabled (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate) until Phase 3 Parts 3–4 verification and the Phase 6 hardening/firewall tests pass.
+- The React dashboard, delete/retention automation, and Docker packaging are later phases of the MVP.

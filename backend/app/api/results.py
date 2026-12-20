@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.analysis.graph_builder import extract_hostname
+from app.analysis.normalize import redact_url
 from app.api.scans import ApiError
 from app.db import get_db
 from app.models import Domain, Edge, Node, Page, RequestRecord, Scan
 from app.schemas import (
+    DomainOut,
+    ExportGraphOut,
+    ExportScanMetaOut,
     GraphEdgeOut,
     GraphNodeOut,
     PageOut,
     RequestOut,
+    ScanExportResponse,
     ScanGraphResponse,
     ScanPagesResponse,
     ScanRequestsResponse,
@@ -28,6 +35,17 @@ GRAPH_VIEWS = {GRAPH_VIEW_OVERVIEW, GRAPH_VIEW_EXPANDED}
 OVERVIEW_NODE_TYPES = {"page", "domain"}
 OVERVIEW_RELATIONS = {"PAGE_LINKS_TO", "DOMAIN_USED_BY_PAGE"}
 EXPANDED_RELATIONS = OVERVIEW_RELATIONS | {"PAGE_REQUESTED", "RESOURCE_HOSTED_ON"}
+
+EXPORT_LIMITATIONS = (
+    "Observed-only results from a single isolated browser session: nothing is inferred "
+    "beyond stored page, request, domain, and graph observations. Response bodies, "
+    "cookies, and auth headers are never stored; sensitive URL query values are "
+    "redacted. Service workers and WebSockets are blocked, and non-proxied UDP/WebRTC "
+    "is mitigated but not observed. Crawling is limited to in-scope pages within "
+    "max_pages/max_depth and page/scan timeouts, so unvisited links, cross-origin "
+    "pages, and browser background traffic are excluded. Technology fingerprinting, "
+    "API clustering, and performance waterfalls are not part of this MVP."
+)
 
 
 def _get_scan_or_404(db: Session, scan_id: str) -> Scan:
@@ -365,4 +383,139 @@ def get_scan_graph(
             )
             for edge in selected_edges
         ],
+    )
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _elapsed_ms(scan: Scan) -> float | None:
+    if scan.started_at is None:
+        return None
+    end_dt = (
+        _ensure_utc(scan.finished_at)
+        if scan.finished_at is not None
+        else datetime.now(timezone.utc)
+    )
+    return max(0.0, (end_dt - _ensure_utc(scan.started_at)).total_seconds() * 1000.0)
+
+
+def _page_out(row: Page) -> PageOut:
+    return PageOut(
+        id=row.id,
+        url=row.url,
+        norm_key=row.norm_key,
+        title=row.title,
+        depth=row.depth,
+        status=row.status,
+        visited_at=row.visited_at,
+        links_json=list(row.links_json or []),
+    )
+
+
+def _request_out(req: RequestRecord, page_url: str, page_title: str | None) -> RequestOut:
+    return RequestOut(
+        id=req.id,
+        page_id=req.page_id,
+        url=req.url,
+        method=req.method,
+        resource_type=req.resource_type,
+        status_code=req.status_code,
+        started_ms=req.started_ms,
+        duration_ms=req.duration_ms,
+        size_bytes=req.size_bytes,
+        failed=req.failed,
+        failure_text=req.failure_text,
+        blocked=req.blocked,
+        redirected_from_id=req.redirected_from_id,
+        page_url=page_url,
+        page_title=page_title,
+    )
+
+
+def _node_out(node: Node) -> GraphNodeOut:
+    return GraphNodeOut(
+        id=node.id,
+        node_type=node.node_type,
+        stable_key=node.stable_key,
+        label=node.label,
+        metadata=dict(node.metadata_json or {}),
+    )
+
+
+def _edge_out(edge: Edge) -> GraphEdgeOut:
+    return GraphEdgeOut(
+        id=edge.id,
+        source_id=edge.source_id,
+        target_id=edge.target_id,
+        relation=edge.relation,
+        request_id=edge.request_id,
+        evidence_page_id=edge.evidence_page_id,
+        metadata=dict(edge.metadata_json or {}),
+    )
+
+
+@router.get("/{scan_id}/export", response_model=ScanExportResponse)
+def export_scan(
+    scan_id: str,
+    db: Session = Depends(get_db),
+) -> ScanExportResponse:
+    """Export a scan's stored observations, derived graph, config, and limitations."""
+    scan = _get_scan_or_404(db, scan_id)
+
+    page_rows = db.scalars(
+        select(Page).where(Page.scan_id == scan_id).order_by(Page.id.asc())
+    ).all()
+    request_rows = db.execute(
+        select(RequestRecord, Page.url, Page.title)
+        .join(Page, Page.id == RequestRecord.page_id)
+        .where(RequestRecord.scan_id == scan_id)
+        .order_by(RequestRecord.id.asc())
+    ).all()
+    domain_rows = db.scalars(
+        select(Domain).where(Domain.scan_id == scan_id).order_by(Domain.id.asc())
+    ).all()
+    node_rows = db.scalars(
+        select(Node).where(Node.scan_id == scan_id).order_by(Node.id.asc())
+    ).all()
+    edge_rows = db.scalars(
+        select(Edge).where(Edge.scan_id == scan_id).order_by(Edge.id.asc())
+    ).all()
+
+    return ScanExportResponse(
+        scan=ExportScanMetaOut(
+            id=scan.id,
+            start_url=redact_url(scan.start_url),
+            status=scan.status,
+            started_at=scan.started_at,
+            finished_at=scan.finished_at,
+            elapsed_ms=_elapsed_ms(scan),
+            error=scan.error,
+            cancel_requested=scan.cancel_requested,
+            warnings=list(scan.warnings_json or []),
+        ),
+        config=dict(scan.config_json or {}),
+        environment=scan.environment_json,
+        limitations=EXPORT_LIMITATIONS,
+        pages=[_page_out(row) for row in page_rows],
+        requests=[
+            _request_out(req, page_url, page_title)
+            for req, page_url, page_title in request_rows
+        ],
+        domains=[
+            DomainOut(
+                id=row.id,
+                hostname=row.hostname,
+                registrable_domain=row.registrable_domain,
+                is_first_party=bool(row.is_first_party),
+            )
+            for row in domain_rows
+        ],
+        graph=ExportGraphOut(
+            nodes=[_node_out(row) for row in node_rows],
+            edges=[_edge_out(row) for row in edge_rows],
+        ),
     )

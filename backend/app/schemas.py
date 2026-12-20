@@ -194,3 +194,38 @@ class ScanGraphResponse(BaseModel):
     domain: str | None
     nodes: list[GraphNodeOut]
     edges: list[GraphEdgeOut]
+
+
+class DomainOut(BaseModel):
+    id: int
+    hostname: str
+    registrable_domain: str
+    is_first_party: bool
+
+
+class ExportScanMetaOut(BaseModel):
+    id: str
+    start_url: str
+    status: str
+    started_at: datetime | None
+    finished_at: datetime | None
+    elapsed_ms: float | None
+    error: str | None
+    cancel_requested: bool
+    warnings: list[str]
+
+
+class ExportGraphOut(BaseModel):
+    nodes: list[GraphNodeOut]
+    edges: list[GraphEdgeOut]
+
+
+class ScanExportResponse(BaseModel):
+    scan: ExportScanMetaOut
+    config: dict[str, Any]
+    environment: dict[str, Any] | None
+    limitations: str
+    pages: list[PageOut]
+    requests: list[RequestOut]
+    domains: list[DomainOut]
+    graph: ExportGraphOut

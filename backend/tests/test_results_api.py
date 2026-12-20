@@ -6,6 +6,7 @@ import json
 import re
 import socket
 from collections.abc import Generator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -694,3 +695,239 @@ def test_graph_errors_and_non_terminal_scan(
         "offset": 0,
         "items": [],
     }
+
+
+def test_export_fixture_scan_includes_config_environment_graph_and_limitations(
+    results_api_env: tuple[str, sessionmaker[Session], str],
+) -> None:
+    base_url, _, scan_id = results_api_env
+    golden = json.loads(GOLDEN_GRAPH_PATH.read_text(encoding="utf-8"))
+
+    resp = requests.get(f"{base_url}/api/scans/{scan_id}/export", timeout=2.0)
+    assert resp.status_code == 200
+    body = resp.json()
+
+    assert set(body) == {
+        "scan",
+        "config",
+        "environment",
+        "limitations",
+        "pages",
+        "requests",
+        "domains",
+        "graph",
+    }
+    assert set(body["scan"]) == {
+        "id",
+        "start_url",
+        "status",
+        "started_at",
+        "finished_at",
+        "elapsed_ms",
+        "error",
+        "cancel_requested",
+        "warnings",
+    }
+    assert body["scan"]["id"] == scan_id
+    assert body["scan"]["start_url"] == "http://127.0.0.1:8001/"
+    assert body["scan"]["status"] == "completed"
+    assert body["scan"]["cancel_requested"] is False
+    assert body["scan"]["error"] is None
+    assert isinstance(body["scan"]["warnings"], list)
+    # The stored golden trace has no timestamps, so elapsed_ms is unavailable.
+    assert body["scan"]["elapsed_ms"] is None
+
+    assert set(body["config"]) >= {"max_pages", "max_depth", "same_origin_only"}
+    assert body["environment"] is None
+    limitations = body["limitations"]
+    assert isinstance(limitations, str) and len(limitations) > 40
+    for phrase in (
+        "Observed-only",
+        "Response bodies",
+        "Service workers and WebSockets are blocked",
+        "max_pages/max_depth",
+    ):
+        assert phrase in limitations
+
+    assert len(body["pages"]) == 5
+    assert len(body["requests"]) == 27
+    assert len(body["domains"]) == 2
+    assert [item["id"] for item in body["pages"]] == sorted(
+        item["id"] for item in body["pages"]
+    )
+    assert [item["id"] for item in body["requests"]] == sorted(
+        item["id"] for item in body["requests"]
+    )
+    assert [item["id"] for item in body["domains"]] == sorted(
+        item["id"] for item in body["domains"]
+    )
+    for item in body["pages"]:
+        assert set(item) == {
+            "id",
+            "url",
+            "norm_key",
+            "title",
+            "depth",
+            "status",
+            "visited_at",
+            "links_json",
+        }
+    for item in body["requests"]:
+        assert set(item) == REQUEST_KEYS
+    for item in body["domains"]:
+        assert set(item) == {
+            "id",
+            "hostname",
+            "registrable_domain",
+            "is_first_party",
+        }
+
+    graph = body["graph"]
+    assert set(graph) == {"nodes", "edges"}
+    assert len(graph["nodes"]) == 14
+    assert len(graph["edges"]) == 63
+    _assert_evidence_and_shape(
+        {
+            "scan_id": scan_id,
+            "status": "completed",
+            "view": "expanded",
+            "domain": None,
+            "nodes": graph["nodes"],
+            "edges": graph["edges"],
+        }
+    )
+    canonical = _canonical_api_graph(graph)
+    golden_canonical = _placeholderize(
+        {"nodes": golden["nodes"], "edges": golden["edges"]}, GOLDEN_PORT
+    )
+    assert canonical == golden_canonical
+
+    unknown = requests.get(
+        f"{base_url}/api/scans/does-not-exist/export", timeout=2.0
+    )
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "SCAN_NOT_FOUND"
+
+
+def test_export_never_leaks_secrets_and_redacts_start_url(
+    results_api_env: tuple[str, sessionmaker[Session], str],
+) -> None:
+    base_url, SessionLocal, _ = results_api_env
+    secret = "SUPER_SECRET_LEAK_SENTINEL_42"
+
+    with SessionLocal() as db:
+        scan = Scan(
+            start_url=f"https://www.example.com/?token={secret}&lang=en",
+            status="completed",
+            started_at=datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc),
+            finished_at=datetime(2026, 1, 1, 12, 0, 1, 500000, tzinfo=timezone.utc),
+            config_json={
+                "max_pages": 1,
+                "max_depth": 0,
+                "same_origin_only": True,
+                "page_timeout_ms": 15000,
+                "settle_time_ms": 100,
+            },
+            warnings_json=["harmless warning"],
+            environment_json={"browser": "chromium", "version": "test"},
+            cancel_requested=False,
+        )
+        db.add(scan)
+        db.flush()
+        page = Page(
+            scan_id=scan.id,
+            url=f"https://www.example.com/?token=[REDACTED]&lang=en",
+            norm_key="https://www.example.com/?lang=en",
+            depth=0,
+            status="visited",
+            title="Example Home",
+            links_json=[
+                f"https://www.example.com/next?session=[REDACTED]",
+                "http://127.0.0.1:9/blocked",
+            ],
+        )
+        db.add(page)
+        db.flush()
+        db.add(
+            RequestRecord(
+                scan_id=scan.id,
+                page_id=page.id,
+                url=f"https://www.example.com/api?key=[REDACTED]&lang=en",
+                method="GET",
+                resource_type="fetch",
+                status_code=200,
+            )
+        )
+        db.add(
+            RequestRecord(
+                scan_id=scan.id,
+                page_id=page.id,
+                url="http://127.0.0.1:9/blocked?token=[REDACTED]",
+                method="GET",
+                resource_type="xhr",
+                status_code=None,
+                blocked=True,
+                failure_text="ROUTE_GUARD_BLOCKED",
+            )
+        )
+        db.commit()
+        scan_id = scan.id
+
+    resp = requests.get(f"{base_url}/api/scans/{scan_id}/export", timeout=2.0)
+    assert resp.status_code == 200
+    body = resp.json()
+    raw_text = json.dumps(body)
+
+    assert secret not in raw_text
+    assert body["scan"]["start_url"] == (
+        "https://www.example.com/?token=[REDACTED]&lang=en"
+    )
+    assert body["scan"]["elapsed_ms"] == pytest.approx(1500.0, abs=0.5)
+    assert body["scan"]["warnings"] == ["harmless warning"]
+    assert body["environment"] == {"browser": "chromium", "version": "test"}
+    assert body["pages"][0]["url"] == (
+        "https://www.example.com/?token=[REDACTED]&lang=en"
+    )
+    assert body["requests"][0]["url"] == (
+        "https://www.example.com/api?key=[REDACTED]&lang=en"
+    )
+    assert body["requests"][1]["blocked"] is True
+    assert body["requests"][1]["status_code"] is None
+    assert body["requests"][1]["failure_text"] == "ROUTE_GUARD_BLOCKED"
+    for forbidden_key in ("authorization", "set-cookie", "cookie", "bearer"):
+        assert f'"{forbidden_key}"' not in raw_text.lower()
+    for row in (body["pages"][0], body["requests"][0], body["requests"][1]):
+        assert not any(
+            forbidden in key.lower()
+            for key in row
+            for forbidden in ("authorization", "cookie", "header")
+        )
+
+    with SessionLocal() as db:
+        queued = Scan(
+            start_url=f"https://www.example.com/?auth={secret}",
+            status="queued",
+            config_json={},
+            warnings_json=[],
+            cancel_requested=False,
+        )
+        db.add(queued)
+        db.commit()
+        queued_id = queued.id
+
+    queued_resp = requests.get(
+        f"{base_url}/api/scans/{queued_id}/export", timeout=2.0
+    )
+    assert queued_resp.status_code == 200
+    queued_body = queued_resp.json()
+    assert queued_body["scan"]["id"] == queued_id
+    assert queued_body["scan"]["status"] == "queued"
+    assert queued_body["scan"]["start_url"] == (
+        "https://www.example.com/?auth=[REDACTED]"
+    )
+    assert queued_body["pages"] == []
+    assert queued_body["requests"] == []
+    assert queued_body["domains"] == []
+    assert queued_body["graph"] == {"nodes": [], "edges": []}
+    assert isinstance(queued_body["limitations"], str)
+    assert secret not in json.dumps(queued_body)
