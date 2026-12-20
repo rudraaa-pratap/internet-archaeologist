@@ -141,3 +141,56 @@ class ScanPagesResponse(BaseModel):
     limit: int
     offset: int
     items: list[PageOut]
+
+
+class RequestOut(BaseModel):
+    id: int
+    page_id: int
+    url: str
+    method: str
+    resource_type: str
+    status_code: int | None
+    started_ms: float | None
+    duration_ms: float | None
+    size_bytes: int | None
+    failed: bool
+    failure_text: str | None
+    blocked: bool
+    redirected_from_id: int | None
+    page_url: str
+    page_title: str | None
+
+
+class ScanRequestsResponse(BaseModel):
+    scan_id: str
+    total: int
+    limit: int
+    offset: int
+    items: list[RequestOut]
+
+
+class GraphNodeOut(BaseModel):
+    id: int
+    node_type: str
+    stable_key: str
+    label: str
+    metadata: dict[str, Any]
+
+
+class GraphEdgeOut(BaseModel):
+    id: int
+    source_id: int
+    target_id: int
+    relation: str
+    request_id: int | None
+    evidence_page_id: int | None
+    metadata: dict[str, Any]
+
+
+class ScanGraphResponse(BaseModel):
+    scan_id: str
+    status: str
+    view: str
+    domain: str | None
+    nodes: list[GraphNodeOut]
+    edges: list[GraphEdgeOut]
