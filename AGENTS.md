@@ -215,3 +215,12 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
     - **Late events, caps & popups**: Closing a collector detaches listeners and sets `_closed=True` before `page.close()`, ignoring any late events from prior pages. `MAX_REQUESTS_PER_PAGE` (`500`) stops recording new requests once reached and emits one summary warning per page with the dropped count. Popups are closed immediately, counted, and emit one summary warning per page.
     - **Capture visibility boundary**: Service workers are blocked; WebSocket traffic, Chromium background traffic, and requests made inside closed popups are not recorded in `requests`.
   - *Phase 6 (Hardening & release)*: Verify all of the above with adversarial tests (redirect chains from public/fixture URLs to `127.0.0.1` / `169.254.169.254`, loopback/link-local proxy-routing proof, WebRTC non-proxied UDP prevention, DNS rebinding simulation, WebSocket/service-worker blocking) and pair with container/network-level egress firewall rules in Docker.
+
+---
+
+## 6. Known limits
+
+- **Single validated IP per connection**: the egress proxy connects only to the first checked IP address returned by DNS. A site whose first address is unreachable may fail even if another checked address is reachable; improve this in Phase 6 by trying the other validated addresses.
+- **Blocked-request matching by host and port**: blocked-request correlation matches proxy decisions by host and port, so a request can be mislabeled if an earlier request to the same host and port was denied in the same visit window.
+- **Approximate timings**: `started_ms` and `duration_ms` are measured from when Playwright events reach Python and are approximate (not DevTools-precision); `size_bytes` may be `NULL` when unavailable.
+- **Public scanning remains disabled**: `ALLOW_PUBLIC_TARGETS` is off by default and the scanner stays fixture-only until the Phase 3 Parts 3–4 verification and Phase 6 safety tests and container/network-level egress rules pass.

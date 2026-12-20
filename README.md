@@ -79,5 +79,33 @@ From `backend/`:
 - `POST /api/scans` starts a background crawl using an isolated headless Chromium context (`service_workers="block"`, no persistent profile, no stored cookies), `POST /api/scans/{id}/cancel` cancels queued/running scans, and `GET /api/scans/{id}/pages` returns paginated discovered pages.
 - **Pre-Phase 3 safety gate:** Until the Phase 3 local filtering IP-pinning egress proxy (`backend/app/scanner/egress_proxy.py`) is implemented and all of its verification tests pass, the scanner only visits configured fixture hosts and port (`127.0.0.1`, `localhost`, `::1` on `FIXTURE_PORT`). Any valid non-fixture public URL submitted to `POST /api/scans` fails immediately without launching a browser with error `"Non-fixture targets are disabled until the egress proxy is implemented"`.
 
+---
+
+## Phase 3: Network Capture — Manual DevTools Comparison
+
+You can compare the scanner's stored request rows for one fixture page against Chrome DevTools in your own browser:
+
+1. Start the fixture server (`python fixtures/test-site/server.py`) and the API with the localhost dev gate enabled (from `backend/`):
+   ```bash
+   DEV_ALLOW_LOCALHOST=true ../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+2. Trigger a fixture scan and wait for it to finish (`status: "completed"`):
+   ```bash
+   curl -s -X POST http://127.0.0.1:8000/api/scans \
+     -H 'Content-Type: application/json' \
+     -d '{"url":"http://127.0.0.1:8001/","max_pages":20,"max_depth":2,"settle_time_ms":400}'
+   curl -s http://127.0.0.1:8000/api/scans/<SCAN_ID>
+   ```
+3. Open Chrome/Chromium DevTools (**Network** tab), check **Disable cache** and **Preserve log**, open the same fixture page (for example `http://127.0.0.1:8001/about`), then hard-reload. Keep Preserve log on for `/old-page`: the 302 hop and `/redirect-target` 200 hop count as two requests. Chromium may also fetch `/favicon.ico` automatically; count or ignore it consistently.
+4. Compare DevTools' list for that page to the stored rows for the same page (replace the page URL filter as needed, e.g. `%/about` or `%/old-page`):
+   ```bash
+   sqlite3 backend/data/archaeologist.db "
+     SELECT r.method, r.url, r.resource_type, r.status_code, r.blocked, r.failed
+     FROM requests r JOIN pages p ON p.id = r.page_id
+     WHERE r.scan_id = '<SCAN_ID>' AND p.url LIKE '%/about'
+     ORDER BY r.url;"
+   ```
+   The stored request counts, resource types, and statuses (including the `/static/missing.js` 404) should match the DevTools rows for that page visit, apart from any automatic browser extras such as `/favicon.ico`.
+
 
 
