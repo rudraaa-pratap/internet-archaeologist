@@ -67,6 +67,9 @@ def build_golden_trace(db: Session, scan_id: str, fixture_port: int) -> dict[str
             "depth": page.depth,
             "status": page.status,
             "title": page.title,
+            "links": [
+                _replace_port(link, fixture_port) for link in (page.links_json or [])
+            ],
         }
         for page in sorted(page_rows, key=lambda p: (urlsplit(p.url).path, p.depth, p.url))
     ]

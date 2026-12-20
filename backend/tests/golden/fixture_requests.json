@@ -4,31 +4,66 @@
       "url_path": "/",
       "depth": 0,
       "status": "visited",
-      "title": "Fixture Home — Internet Archaeologist"
+      "title": "Fixture Home — Internet Archaeologist",
+      "links": [
+        "http://127.0.0.1:<PORT>/",
+        "http://127.0.0.1:<PORT>/about",
+        "http://127.0.0.1:<PORT>/blog",
+        "http://127.0.0.1:<PORT>/contact",
+        "http://127.0.0.1:<PORT>/old-page"
+      ]
     },
     {
       "url_path": "/about",
       "depth": 1,
       "status": "visited",
-      "title": "About — Fixture Site"
+      "title": "About — Fixture Site",
+      "links": [
+        "http://127.0.0.1:<PORT>/",
+        "http://127.0.0.1:<PORT>/about",
+        "http://127.0.0.1:<PORT>/blog",
+        "http://127.0.0.1:<PORT>/contact",
+        "http://127.0.0.1:<PORT>/old-page"
+      ]
     },
     {
       "url_path": "/blog",
       "depth": 1,
       "status": "visited",
-      "title": "Blog — Fixture Site"
+      "title": "Blog — Fixture Site",
+      "links": [
+        "http://127.0.0.1:<PORT>/",
+        "http://127.0.0.1:<PORT>/about",
+        "http://127.0.0.1:<PORT>/blog",
+        "http://127.0.0.1:<PORT>/contact",
+        "http://127.0.0.1:<PORT>/old-page"
+      ]
     },
     {
       "url_path": "/contact",
       "depth": 1,
       "status": "visited",
-      "title": "Contact — Fixture Site"
+      "title": "Contact — Fixture Site",
+      "links": [
+        "http://127.0.0.1:<PORT>/",
+        "http://127.0.0.1:<PORT>/about",
+        "http://127.0.0.1:<PORT>/blog",
+        "http://127.0.0.1:<PORT>/contact",
+        "http://127.0.0.1:<PORT>/old-page"
+      ]
     },
     {
       "url_path": "/old-page",
       "depth": 1,
       "status": "visited",
-      "title": "Redirect Target — Fixture Site"
+      "title": "Redirect Target — Fixture Site",
+      "links": [
+        "http://127.0.0.1:<PORT>/",
+        "http://127.0.0.1:<PORT>/about",
+        "http://127.0.0.1:<PORT>/blog",
+        "http://127.0.0.1:<PORT>/contact",
+        "http://127.0.0.1:<PORT>/old-page"
+      ]
     }
   ],
   "requests": [

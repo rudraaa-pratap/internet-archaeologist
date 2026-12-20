@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.analysis.domains import domain_build_warnings
+from app.analysis.graph_builder import graph_build_warnings
 from app.config import MAX_CONCURRENT_SCANS
 from app.db import SessionLocal, get_db
 from app.models import Domain, Page, RequestRecord, Scan
@@ -144,9 +145,10 @@ def recover_interrupted_scans(app: FastAPI) -> int:
         return len(interrupted)
 
 
-async def _build_domains_before_finalize(db: Session, scan: Scan) -> None:
-    """Run the bounded domain build and attach any warnings to ``scan`` (never raises)."""
-    warnings = await domain_build_warnings(db.get_bind(), scan.id)
+async def _build_derived_before_finalize(db: Session, scan: Scan) -> None:
+    """Run bounded domain + graph builds and attach warnings to ``scan`` (never raises)."""
+    warnings = list(await domain_build_warnings(db.get_bind(), scan.id))
+    warnings.extend(await graph_build_warnings(db.get_bind(), scan.id))
     if warnings:
         existing = list(scan.warnings_json or [])
         existing.extend(warnings)
@@ -168,7 +170,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 if scan.started_at is None:
                     scan.started_at = datetime.now(timezone.utc)
                 scan.status = "cancelled"
-                await _build_domains_before_finalize(db, scan)
+                await _build_derived_before_finalize(db, scan)
                 scan.finished_at = datetime.now(timezone.utc)
                 db.commit()
                 return
@@ -180,7 +182,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                     scan.started_at = now
                 scan.status = "failed"
                 scan.error = NON_FIXTURE_GATE_ERROR
-                await _build_domains_before_finalize(db, scan)
+                await _build_derived_before_finalize(db, scan)
                 scan.finished_at = now
                 db.commit()
                 return
@@ -210,10 +212,10 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 scan.status = "failed"
                 scan.error = INTERRUPTED_BY_RESTART_ERROR
                 try:
-                    await _build_domains_before_finalize(err_db, scan)
+                    await _build_derived_before_finalize(err_db, scan)
                 except asyncio.CancelledError:
                     scan.warnings_json = list(scan.warnings_json or []) + [
-                        "Domain build was interrupted by task cancellation."
+                        "Domain/graph build was interrupted by task cancellation."
                     ]
                 scan.finished_at = datetime.now(timezone.utc)
                 err_db.commit()
@@ -226,7 +228,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                     scan.started_at = datetime.now(timezone.utc)
                 scan.status = "failed"
                 scan.error = str(exc) or type(exc).__name__
-                await _build_domains_before_finalize(err_db, scan)
+                await _build_derived_before_finalize(err_db, scan)
                 scan.finished_at = datetime.now(timezone.utc)
                 err_db.commit()
     finally:

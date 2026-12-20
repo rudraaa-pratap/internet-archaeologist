@@ -1,0 +1,629 @@
+{
+  "edges": [
+    {
+      "count": 7,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "domain:localhost"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "page:http://127.0.0.1:<PORT>/"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "page:http://127.0.0.1:<PORT>/about"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "page:http://127.0.0.1:<PORT>/blog"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "page:http://127.0.0.1:<PORT>/contact"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "page:http://127.0.0.1:<PORT>/old-page"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "resource:http://127.0.0.1:<PORT>/api/mock-data"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "resource:http://127.0.0.1:<PORT>/static/app.js"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "resource:http://127.0.0.1:<PORT>/static/banner.svg"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "resource:http://127.0.0.1:<PORT>/static/logo.svg"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "resource:http://127.0.0.1:<PORT>/static/missing.js"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "resource:http://127.0.0.1:<PORT>/static/style.css"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/",
+      "target": "resource:http://localhost:<PORT>/third-party/tracker.js"
+    },
+    {
+      "count": 4,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "domain:localhost"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "page:http://127.0.0.1:<PORT>/"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "page:http://127.0.0.1:<PORT>/about"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "page:http://127.0.0.1:<PORT>/blog"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "page:http://127.0.0.1:<PORT>/contact"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "page:http://127.0.0.1:<PORT>/old-page"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "resource:http://127.0.0.1:<PORT>/static/app.js"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "resource:http://127.0.0.1:<PORT>/static/logo.svg"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "resource:http://127.0.0.1:<PORT>/static/style.css"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/about",
+      "target": "resource:http://localhost:<PORT>/third-party/tracker.js"
+    },
+    {
+      "count": 4,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "domain:localhost"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "page:http://127.0.0.1:<PORT>/"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "page:http://127.0.0.1:<PORT>/about"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "page:http://127.0.0.1:<PORT>/blog"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "page:http://127.0.0.1:<PORT>/contact"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "page:http://127.0.0.1:<PORT>/old-page"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "resource:http://127.0.0.1:<PORT>/static/app.js"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "resource:http://127.0.0.1:<PORT>/static/banner.svg"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "resource:http://127.0.0.1:<PORT>/static/style.css"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/blog",
+      "target": "resource:http://localhost:<PORT>/third-party/tracker.js"
+    },
+    {
+      "count": 3,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "domain:localhost"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "page:http://127.0.0.1:<PORT>/"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "page:http://127.0.0.1:<PORT>/about"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "page:http://127.0.0.1:<PORT>/blog"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "page:http://127.0.0.1:<PORT>/contact"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "page:http://127.0.0.1:<PORT>/old-page"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "resource:http://127.0.0.1:<PORT>/static/app.js"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "resource:http://127.0.0.1:<PORT>/static/style.css"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/contact",
+      "target": "resource:http://localhost:<PORT>/third-party/tracker.js"
+    },
+    {
+      "count": 4,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "DOMAIN_USED_BY_PAGE",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "domain:localhost"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "page:http://127.0.0.1:<PORT>/"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "page:http://127.0.0.1:<PORT>/about"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "page:http://127.0.0.1:<PORT>/blog"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "page:http://127.0.0.1:<PORT>/contact"
+    },
+    {
+      "count": 1,
+      "evidence": "page",
+      "relation": "PAGE_LINKS_TO",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "page:http://127.0.0.1:<PORT>/old-page"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "resource:http://127.0.0.1:<PORT>/static/app.js"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "resource:http://127.0.0.1:<PORT>/static/style.css"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "PAGE_REQUESTED",
+      "source": "page:http://127.0.0.1:<PORT>/old-page",
+      "target": "resource:http://localhost:<PORT>/third-party/tracker.js"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "RESOURCE_HOSTED_ON",
+      "source": "resource:http://127.0.0.1:<PORT>/api/mock-data",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 5,
+      "evidence": "request",
+      "relation": "RESOURCE_HOSTED_ON",
+      "source": "resource:http://127.0.0.1:<PORT>/static/app.js",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 2,
+      "evidence": "request",
+      "relation": "RESOURCE_HOSTED_ON",
+      "source": "resource:http://127.0.0.1:<PORT>/static/banner.svg",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 2,
+      "evidence": "request",
+      "relation": "RESOURCE_HOSTED_ON",
+      "source": "resource:http://127.0.0.1:<PORT>/static/logo.svg",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 1,
+      "evidence": "request",
+      "relation": "RESOURCE_HOSTED_ON",
+      "source": "resource:http://127.0.0.1:<PORT>/static/missing.js",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 5,
+      "evidence": "request",
+      "relation": "RESOURCE_HOSTED_ON",
+      "source": "resource:http://127.0.0.1:<PORT>/static/style.css",
+      "target": "domain:127.0.0.1"
+    },
+    {
+      "count": 5,
+      "evidence": "request",
+      "relation": "RESOURCE_HOSTED_ON",
+      "source": "resource:http://localhost:<PORT>/third-party/tracker.js",
+      "target": "domain:localhost"
+    }
+  ],
+  "nodes": [
+    {
+      "label": "Fixture Home — Internet Archaeologist",
+      "metadata": {
+        "depth": 0,
+        "norm_key": "http://127.0.0.1:<PORT>/",
+        "status": "visited",
+        "url": "http://127.0.0.1:<PORT>/"
+      },
+      "node_type": "page",
+      "stable_key": "page:http://127.0.0.1:<PORT>/"
+    },
+    {
+      "label": "About — Fixture Site",
+      "metadata": {
+        "depth": 1,
+        "norm_key": "http://127.0.0.1:<PORT>/about",
+        "status": "visited",
+        "url": "http://127.0.0.1:<PORT>/about"
+      },
+      "node_type": "page",
+      "stable_key": "page:http://127.0.0.1:<PORT>/about"
+    },
+    {
+      "label": "Blog — Fixture Site",
+      "metadata": {
+        "depth": 1,
+        "norm_key": "http://127.0.0.1:<PORT>/blog",
+        "status": "visited",
+        "url": "http://127.0.0.1:<PORT>/blog"
+      },
+      "node_type": "page",
+      "stable_key": "page:http://127.0.0.1:<PORT>/blog"
+    },
+    {
+      "label": "Contact — Fixture Site",
+      "metadata": {
+        "depth": 1,
+        "norm_key": "http://127.0.0.1:<PORT>/contact",
+        "status": "visited",
+        "url": "http://127.0.0.1:<PORT>/contact"
+      },
+      "node_type": "page",
+      "stable_key": "page:http://127.0.0.1:<PORT>/contact"
+    },
+    {
+      "label": "Redirect Target — Fixture Site",
+      "metadata": {
+        "depth": 1,
+        "norm_key": "http://127.0.0.1:<PORT>/old-page",
+        "status": "visited",
+        "url": "http://127.0.0.1:<PORT>/old-page"
+      },
+      "node_type": "page",
+      "stable_key": "page:http://127.0.0.1:<PORT>/old-page"
+    },
+    {
+      "label": "127.0.0.1",
+      "metadata": {
+        "hostnames": [
+          "127.0.0.1"
+        ],
+        "is_first_party": true
+      },
+      "node_type": "domain",
+      "stable_key": "domain:127.0.0.1"
+    },
+    {
+      "label": "localhost",
+      "metadata": {
+        "hostnames": [
+          "localhost"
+        ],
+        "is_first_party": false
+      },
+      "node_type": "domain",
+      "stable_key": "domain:localhost"
+    },
+    {
+      "label": "http://127.0.0.1:<PORT>/api/mock-data",
+      "metadata": {
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/api/mock-data",
+        "registrable_domain": "127.0.0.1",
+        "resource_types": [
+          "fetch"
+        ],
+        "url": "http://127.0.0.1:<PORT>/api/mock-data"
+      },
+      "node_type": "resource",
+      "stable_key": "resource:http://127.0.0.1:<PORT>/api/mock-data"
+    },
+    {
+      "label": "http://127.0.0.1:<PORT>/static/app.js",
+      "metadata": {
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/app.js",
+        "registrable_domain": "127.0.0.1",
+        "resource_types": [
+          "script"
+        ],
+        "url": "http://127.0.0.1:<PORT>/static/app.js"
+      },
+      "node_type": "resource",
+      "stable_key": "resource:http://127.0.0.1:<PORT>/static/app.js"
+    },
+    {
+      "label": "http://127.0.0.1:<PORT>/static/banner.svg",
+      "metadata": {
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/banner.svg",
+        "registrable_domain": "127.0.0.1",
+        "resource_types": [
+          "image"
+        ],
+        "url": "http://127.0.0.1:<PORT>/static/banner.svg"
+      },
+      "node_type": "resource",
+      "stable_key": "resource:http://127.0.0.1:<PORT>/static/banner.svg"
+    },
+    {
+      "label": "http://127.0.0.1:<PORT>/static/logo.svg",
+      "metadata": {
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/logo.svg",
+        "registrable_domain": "127.0.0.1",
+        "resource_types": [
+          "image"
+        ],
+        "url": "http://127.0.0.1:<PORT>/static/logo.svg"
+      },
+      "node_type": "resource",
+      "stable_key": "resource:http://127.0.0.1:<PORT>/static/logo.svg"
+    },
+    {
+      "label": "http://127.0.0.1:<PORT>/static/missing.js",
+      "metadata": {
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/missing.js",
+        "registrable_domain": "127.0.0.1",
+        "resource_types": [
+          "script"
+        ],
+        "url": "http://127.0.0.1:<PORT>/static/missing.js"
+      },
+      "node_type": "resource",
+      "stable_key": "resource:http://127.0.0.1:<PORT>/static/missing.js"
+    },
+    {
+      "label": "http://127.0.0.1:<PORT>/static/style.css",
+      "metadata": {
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/style.css",
+        "registrable_domain": "127.0.0.1",
+        "resource_types": [
+          "stylesheet"
+        ],
+        "url": "http://127.0.0.1:<PORT>/static/style.css"
+      },
+      "node_type": "resource",
+      "stable_key": "resource:http://127.0.0.1:<PORT>/static/style.css"
+    },
+    {
+      "label": "http://localhost:<PORT>/third-party/tracker.js",
+      "metadata": {
+        "hostname": "localhost",
+        "is_first_party": false,
+        "norm_key": "http://localhost:<PORT>/third-party/tracker.js",
+        "registrable_domain": "localhost",
+        "resource_types": [
+          "script"
+        ],
+        "url": "http://localhost:<PORT>/third-party/tracker.js"
+      },
+      "node_type": "resource",
+      "stable_key": "resource:http://localhost:<PORT>/third-party/tracker.js"
+    }
+  ]
+}

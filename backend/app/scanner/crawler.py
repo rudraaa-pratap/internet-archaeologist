@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analysis.domains import domain_build_warnings
+from app.analysis.graph_builder import graph_build_warnings
 from app.analysis.normalize import in_scope, normalize, redact_url
 from app.config import (
     DEFAULT_MAX_DEPTH,
@@ -611,6 +612,11 @@ async def crawl(
         # observing a terminal scan also sees its domain rows. Domain build
         # failures/timeouts become warnings and never raise here.
         for warning in await domain_build_warnings(db.get_bind(), scan.id):
+            _append_warning(scan, warning)
+
+        # Build the derived graph AFTER domains and BEFORE the final status is
+        # committed; graph failures/timeouts become warnings and never raise.
+        for warning in await graph_build_warnings(db.get_bind(), scan.id):
             _append_warning(scan, warning)
 
         scan.finished_at = datetime.now(timezone.utc)
