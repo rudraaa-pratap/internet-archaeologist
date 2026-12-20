@@ -97,6 +97,9 @@ class RequestRecord(Base):
 
 class Domain(Base):
     __tablename__ = "domains"
+    __table_args__ = (
+        Index("uq_domains_scan_hostname", "scan_id", "hostname", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     scan_id: Mapped[str] = mapped_column(String(36), ForeignKey("scans.id", ondelete="CASCADE"), nullable=False)

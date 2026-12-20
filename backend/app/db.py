@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -41,8 +41,19 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expi
 
 
 def init_db(target_engine: Engine | None = None) -> None:
-    """Create all database tables and indexes."""
-    Base.metadata.create_all(bind=target_engine or engine)
+    """Create all database tables/indexes and upgrade pre-existing tables in place."""
+    target = target_engine or engine
+    Base.metadata.create_all(bind=target)
+    # create_all does not add new indexes to tables that already exist (e.g. an
+    # older backend/data/archaeologist.db), so explicitly ensure the domains
+    # uniqueness index exists without deleting or recreating the table.
+    with target.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_domains_scan_hostname "
+                "ON domains (scan_id, hostname)"
+            )
+        )
 
 
 def get_db() -> Generator[Session, None, None]:

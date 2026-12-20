@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, statu
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.analysis.domains import domain_build_warnings
 from app.config import MAX_CONCURRENT_SCANS
 from app.db import SessionLocal, get_db
 from app.models import Domain, Page, RequestRecord, Scan
@@ -143,6 +144,15 @@ def recover_interrupted_scans(app: FastAPI) -> int:
         return len(interrupted)
 
 
+async def _build_domains_before_finalize(db: Session, scan: Scan) -> None:
+    """Run the bounded domain build and attach any warnings to ``scan`` (never raises)."""
+    warnings = await domain_build_warnings(db.get_bind(), scan.id)
+    if warnings:
+        existing = list(scan.warnings_json or [])
+        existing.extend(warnings)
+        scan.warnings_json = existing
+
+
 async def run_scan_background(app: FastAPI, scan_id: str) -> None:
     """Execute a queued scan in its own DB session and always release the concurrency slot."""
     coordinator: ScanCoordinator = app.state.scan_coordinator
@@ -158,6 +168,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 if scan.started_at is None:
                     scan.started_at = datetime.now(timezone.utc)
                 scan.status = "cancelled"
+                await _build_domains_before_finalize(db, scan)
                 scan.finished_at = datetime.now(timezone.utc)
                 db.commit()
                 return
@@ -169,6 +180,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                     scan.started_at = now
                 scan.status = "failed"
                 scan.error = NON_FIXTURE_GATE_ERROR
+                await _build_domains_before_finalize(db, scan)
                 scan.finished_at = now
                 db.commit()
                 return
@@ -197,6 +209,12 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
             if scan is not None and scan.status in ("queued", "running"):
                 scan.status = "failed"
                 scan.error = INTERRUPTED_BY_RESTART_ERROR
+                try:
+                    await _build_domains_before_finalize(err_db, scan)
+                except asyncio.CancelledError:
+                    scan.warnings_json = list(scan.warnings_json or []) + [
+                        "Domain build was interrupted by task cancellation."
+                    ]
                 scan.finished_at = datetime.now(timezone.utc)
                 err_db.commit()
         raise
@@ -208,6 +226,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                     scan.started_at = datetime.now(timezone.utc)
                 scan.status = "failed"
                 scan.error = str(exc) or type(exc).__name__
+                await _build_domains_before_finalize(err_db, scan)
                 scan.finished_at = datetime.now(timezone.utc)
                 err_db.commit()
     finally:
@@ -319,6 +338,22 @@ def get_scan(scan_id: str, db: Session = Depends(get_db)) -> ScanStatusResponse:
     requests_captured = (
         db.scalar(select(func.count(RequestRecord.id)).where(RequestRecord.scan_id == scan.id)) or 0
     )
+    blocked_requests = (
+        db.scalar(
+            select(func.count(RequestRecord.id)).where(
+                RequestRecord.scan_id == scan.id, RequestRecord.blocked.is_(True)
+            )
+        )
+        or 0
+    )
+    failed_requests = (
+        db.scalar(
+            select(func.count(RequestRecord.id)).where(
+                RequestRecord.scan_id == scan.id, RequestRecord.failed.is_(True)
+            )
+        )
+        or 0
+    )
     domains_count = (
         db.scalar(select(func.count(Domain.id)).where(Domain.scan_id == scan.id)) or 0
     )
@@ -339,6 +374,8 @@ def get_scan(scan_id: str, db: Session = Depends(get_db)) -> ScanStatusResponse:
             pages_visited=pages_visited,
             requests_captured=requests_captured,
             domains=domains_count,
+            blocked_requests=blocked_requests,
+            failed_requests=failed_requests,
         ),
         config=ScanConfigOut(**scan.config_json),
         warnings=list(scan.warnings_json or []),

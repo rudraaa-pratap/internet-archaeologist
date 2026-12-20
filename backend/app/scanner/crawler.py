@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.analysis.domains import domain_build_warnings
 from app.analysis.normalize import in_scope, normalize, redact_url
 from app.config import (
     DEFAULT_MAX_DEPTH,
@@ -605,6 +606,12 @@ async def crawl(
             )
         else:
             scan.status = "completed"
+
+        # Build derived domains BEFORE the final status is committed, so anyone
+        # observing a terminal scan also sees its domain rows. Domain build
+        # failures/timeouts become warnings and never raise here.
+        for warning in await domain_build_warnings(db.get_bind(), scan.id):
+            _append_warning(scan, warning)
 
         scan.finished_at = datetime.now(timezone.utc)
         db.commit()

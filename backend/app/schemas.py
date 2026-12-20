@@ -100,6 +100,8 @@ class ScanCountersOut(BaseModel):
     pages_visited: int
     requests_captured: int
     domains: int
+    blocked_requests: int
+    failed_requests: int
 
 
 class ScanStatusResponse(BaseModel):
