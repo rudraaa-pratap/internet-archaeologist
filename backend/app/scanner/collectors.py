@@ -422,18 +422,28 @@ class PageRequestCollector:
             self._notify_batch_if_ready()
             return
 
-        matched_connect = self._match_proxy_decision(req.url, method_filter="CONNECT")
-        if matched_connect is not None:
-            if matched_connect.reason in _UPSTREAM_ERROR_REASONS:
+        if rec.status_code is not None:
+            # A real HTTP response was already observed; a later browser abort
+            # (e.g. net::ERR_ABORTED for a 404 script) must not erase that status.
+            self._notify_batch_if_ready()
+            return
+
+        matched_decision = self._match_proxy_decision(req.url, method_filter="CONNECT")
+        if matched_decision is None:
+            # Plain HTTP proxy refusals can surface as requestfailed without a
+            # response event (e.g. a cross-origin fetch whose CORS check fails).
+            matched_decision = self._match_proxy_decision(req.url)
+        if matched_decision is not None:
+            if matched_decision.reason in _UPSTREAM_ERROR_REASONS:
                 rec.blocked = False
                 rec.failed = True
                 rec.status_code = None
-                rec.failure_text = matched_connect.reason
+                rec.failure_text = matched_decision.reason
             else:
                 rec.blocked = True
                 rec.failed = False
                 rec.status_code = None
-                rec.failure_text = matched_connect.reason
+                rec.failure_text = matched_decision.reason
             self._notify_batch_if_ready()
             return
 
