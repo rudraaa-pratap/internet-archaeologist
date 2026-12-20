@@ -216,6 +216,47 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
     - **Capture visibility boundary**: Service workers are blocked; WebSocket traffic, Chromium background traffic, and requests made inside closed popups are not recorded in `requests`.
   - *Phase 6 (Hardening & release)*: Verify all of the above with adversarial tests (redirect chains from public/fixture URLs to `127.0.0.1` / `169.254.169.254`, loopback/link-local proxy-routing proof, WebRTC non-proxied UDP prevention, DNS rebinding simulation, WebSocket/service-worker blocking) and pair with container/network-level egress firewall rules in Docker.
 
+### Phase 4 Plan — Graph Builder & Results API (Parts 1–4)
+
+- **Goal (`guide.pdf`)**: Turn stored observations into a small, readable graph where every edge points to evidence, and expose the results APIs.
+- **Done when**: graph output for the fixture matches the golden graph file; every edge has a non-null evidence reference (`request_id` XOR `evidence_page_id`); the overview graph has far fewer nodes than requests (fixture: 7 overview nodes vs. 27 golden requests); `/requests`, `/graph` (`overview`/`expanded` + filters), and `/export` work on a finished fixture scan; all existing + new tests pass.
+- **No schema changes and no new dependencies**; keep the 6 tables and `tldextract`/SQLAlchemy as-is. Frontend is Phase 5, delete/retention automation is Phase 6.
+
+#### Part 4.1 — Graph builder core (`backend/app/analysis/graph_builder.py`) + unit tests
+- Pure builder `build_graph_data(scan, pages, requests, domains)` plus `rebuild_graph_for_scan(db, scan)` (deletes the scan's edges then nodes and reinserts in one transaction; idempotent; rollback on failure) and async bounded `graph_build_warnings(engine, scan_id)` using a fresh `Session` via `asyncio.to_thread` + `asyncio.wait_for` with `config.GRAPH_BUILD_TIMEOUT_S` (warnings never raise). Persist nodes in deterministic order, then flush to get ids, then persist edges.
+- **Nodes** (unique `stable_key`):
+  - `page` → `page:<norm_key>`; label = title or URL; metadata `{url, norm_key, depth, status}`; only for in-scope `pages` rows (out-of-origin skipped link rows excluded).
+  - `domain` → `domain:<registrable_domain>` (hostname fallback if `domains` row missing); label = registrable domain; metadata `{hostnames: sorted[...], is_first_party}`; created from request hosts, subdomains of the same registrable domain collapse into one node; start-URL registrable domain defines first-party.
+  - `resource` → `resource:<normalized redacted URL>`; label = normalized redacted URL; metadata `{norm_key, url, resource_types: sorted[...], hostname, registrable_domain, is_first_party}`; one per distinct normalized non-document request URL.
+  - Skip `data:`, `blob:`, `about:` and any non-http(s)/malformed URL. Include blocked/failed requests as observed resources. **Exclude `resource_type == "document"` requests from resource nodes/edges** (page nodes already represent documents; document requests still supply `DOMAIN_USED_BY_PAGE` evidence).
+- **Edges** (deduplicated by `(source_id, target_id, relation)`, `metadata_json = {"count": N}`, sample/first evidence id kept on the row):
+  - `PAGE_LINKS_TO` page → linked page: only internal links in `pages.links_json` resolving via `normalize()` to an existing in-scope page node; `evidence_page_id` = source page id, `request_id = NULL`.
+  - `DOMAIN_USED_BY_PAGE` page → domain: every request by that page (including document/blocked/failed), `request_id` = sample request id, `evidence_page_id = NULL`.
+  - `PAGE_REQUESTED` page → resource: non-document requests, `request_id` = sample request id.
+  - `RESOURCE_HOSTED_ON` resource → domain: `request_id` = sample request id.
+  - Iterate requests/pages in ascending id order so the lowest id is the deterministic sample evidence.
+
+#### Part 4.2 — Wire graph build into scan lifecycle + golden graph
+- Build domains **then** graph before the terminal status is committed (crawl finalization in `crawler.py`, plus `run_scan_background` cancelled-before-start, non-fixture gate failure, `CancelledError`, and generic-exception paths). Graph build failure/timeout appends a warning, never masks the original error, and never delays slot release.
+- Add golden `backend/tests/golden/fixture_graph.json`: id-free canonical nodes/edges using stable keys, sorted, port replaced with `<PORT>`, no timings/sizes; derived from stored `backend/tests/golden/fixture_requests.json` trace (fixture: 5 pages + 2 domains = 7 overview nodes; 7 resource nodes total; expanded `127.0.0.1` reveals 6 resources, `localhost` reveals 1). Add `backend/scripts/regenerate_golden_graph.py` with the same `--confirm` guard as `regenerate_golden_trace.py`.
+- Tests: golden match from stored trace, evidence integrity (every edge exactly one non-null evidence pointing to a matching row), live fixture scan has graph rows before `completed` is visible, cancelled/failed scans build partial graph, graph build failure/timeout warning + slot release.
+
+#### Part 4.3 — Results APIs (`backend/app/schemas.py`, `backend/app/api/results.py`)
+- `GET /api/scans/{id}/requests`: pagination `limit` default 100 max 500, `offset` default 0; filters ANDed: `domain` (hostname or registrable domain), `resource_type`, `status_code`, `page_id`; order `id ASC`; response `{scan_id,total,limit,offset,items}` with request fields plus `page_url` and `page_title`; unknown scan → 404 `SCAN_NOT_FOUND`.
+- `GET /api/scans/{id}/graph`: `view=overview` (default; page + domain nodes, `PAGE_LINKS_TO` + `DOMAIN_USED_BY_PAGE` edges only) or `view=expanded&domain=<domain>` (overview plus that domain's resource nodes and `PAGE_REQUESTED`/`RESOURCE_HOSTED_ON` edges; domain accepts registrable domain, hostname mapped via domains table); filters `first_party=true|false` (domain nodes + incident edges) and `resource_type=<type>` (expanded resources/edges); response `{scan_id,status,view,domain,nodes,edges}` where nodes expose `id,node_type,stable_key,label,metadata` and edges expose `id,source_id,target_id,relation,request_id,evidence_page_id,metadata`; non-terminal scans return 200 with stored/empty nodes/edges; errors 404 `SCAN_NOT_FOUND`, 400 `INVALID_VIEW`, `DOMAIN_REQUIRED`, `UNKNOWN_DOMAIN`.
+- Tests: pagination bounds/defaults, each/combined filter, deterministic order, unknown scan 404, overview excludes resources, expanded chosen domain only, filters, evidence non-null, overview matches golden, invalid view/domain errors.
+
+#### Part 4.4 — Export API, docs, end-to-end verification & tag
+- `GET /api/scans/{id}/export`: JSON with `scan` metadata (id, start_url, status, timestamps, elapsed_ms, error, cancel_requested, warnings), `config`, `environment` (`environment_json`, null until Phase 6 browser-version capture), static `limitations` statement (observed-only single browser session, no bodies/cookies/auth headers, blocked channels, scan limits), `pages`, `requests`, `domains`, `graph` (all nodes/edges); unknown scan → 404; never exposes secrets.
+- Wrap-up: README Phase 4 section (endpoints, graph vocabulary, filters, golden graph regeneration, limitations), export leak test, full `pytest -v`, secrets scanner, manual fixture scan demo curls, commit per part, tag `v0.4-graph-api` after approval.
+
+#### Phase 4 decisions (approved defaults)
+1. Domain node identity = registrable domain (hostname fallback, hostnames in metadata).
+2. `document` requests excluded from resource nodes/edges; still give `DOMAIN_USED_BY_PAGE` evidence.
+3. Query/filter names as above (`view`, `domain`, `first_party`, `resource_type`; requests `domain`, `resource_type`, `status_code`, `page_id`).
+4. Export full JSON now; `environment_json` passed through (populated in Phase 6); limitations text included now.
+5. Graph build failures/timeouts become scan warnings and never fail the scan itself.
+
 ---
 
 ## 6. Known limits
