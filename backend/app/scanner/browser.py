@@ -19,7 +19,9 @@ safety tests pass.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
+import time
 from urllib.parse import urlsplit
 
 from playwright.async_api import (
@@ -47,6 +49,7 @@ from app.config import (
     SETTLE_TIME_MS_CAP,
 )
 from app.scanner import url_policy
+from app.scanner.collectors import PageRequestCollector, ROUTE_GUARD_BLOCKED_CODE
 from app.scanner.egress_proxy import BlockReason, EgressProxy, ProxyDecision
 
 CHROMIUM_LAUNCH_ARGS: tuple[str, ...] = (
@@ -204,6 +207,7 @@ class BrowserSession:
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
         self._blocked_nav_reasons: dict[int, str] = {}
+        self._collectors_by_page: dict[int, PageRequestCollector] = {}
         self.blocked_requests: list[str] = []
 
         self.pages_created: int = 0
@@ -323,6 +327,7 @@ class BrowserSession:
         req_url = req.url
 
         if req.resource_type == "websocket" or req_url.lower().startswith(("ws://", "wss://")):
+            self._notify_collector_route_blocked(req, BlockReason.WEBSOCKET_BLOCKED.value)
             self._record_block(route, f"WebSocket request blocked: {req_url}")
             await self._abort_safely(route, "blockedbyclient")
             return
@@ -333,6 +338,7 @@ class BrowserSession:
             allowed_port=self.allowed_port,
         )
         if not allowed:
+            self._notify_collector_route_blocked(req, ROUTE_GUARD_BLOCKED_CODE)
             self._record_block(route, reason or f"Blocked non-fixture request: {req_url}")
             await self._abort_safely(route, "blockedbyclient")
             return
@@ -342,12 +348,98 @@ class BrowserSession:
         except PlaywrightError:
             await self._abort_safely(route, "failed")
 
+    def _notify_collector_route_blocked(self, req, reason_code: str) -> None:
+        try:
+            page = req.frame.page
+        except PlaywrightError:
+            return
+        collector = self._collectors_by_page.get(id(page))
+        if collector is not None:
+            collector.mark_route_blocked(req, reason_code)
+
+    async def _goto_with_batch_flush(
+        self,
+        page: Page,
+        url: str,
+        *,
+        timeout_ms: int,
+        collector: PageRequestCollector | None,
+    ):
+        if collector is None:
+            return await page.goto(url, wait_until="load", timeout=timeout_ms)
+
+        goto_task = asyncio.create_task(page.goto(url, wait_until="load", timeout=timeout_ms))
+        try:
+            while not goto_task.done():
+                event_task = asyncio.create_task(collector.batch_event.wait())
+                try:
+                    done, _ = await asyncio.wait(
+                        {goto_task, event_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    if not event_task.done():
+                        event_task.cancel()
+                        try:
+                            await event_task
+                        except asyncio.CancelledError:
+                            pass
+                if collector.batch_event.is_set() and not goto_task.done():
+                    await collector.flush_ready_batches()
+            return await goto_task
+        finally:
+            if not goto_task.done():
+                goto_task.cancel()
+                try:
+                    await goto_task
+                except (asyncio.CancelledError, PlaywrightError):
+                    pass
+
+    async def _settle_with_batch_flush(
+        self,
+        page: Page,
+        *,
+        settle_time_ms: int,
+        collector: PageRequestCollector | None,
+    ) -> None:
+        if settle_time_ms <= 0:
+            return
+        if collector is None:
+            await page.wait_for_timeout(settle_time_ms)
+            return
+
+        deadline = time.monotonic() + (settle_time_ms / 1000.0)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            sleep_task = asyncio.create_task(asyncio.sleep(remaining))
+            event_task = asyncio.create_task(collector.batch_event.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    {sleep_task, event_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for t in (sleep_task, event_task):
+                    if not t.done():
+                        t.cancel()
+                        try:
+                            await t
+                        except asyncio.CancelledError:
+                            pass
+            if collector.batch_event.is_set():
+                await collector.flush_ready_batches()
+            if sleep_task in done:
+                break
+
     async def visit(
         self,
         url: str,
         *,
         page_timeout_ms: int = DEFAULT_PAGE_TIMEOUT_MS,
         settle_time_ms: int = DEFAULT_SETTLE_TIME_MS,
+        collector: PageRequestCollector | None = None,
     ) -> PageVisitResult:
         """Navigate to a single URL in a fresh Page and return structured visit observations."""
         if self._context is None:
@@ -379,11 +471,22 @@ class BrowserSession:
         self.pages_created += 1
         page_key = id(page)
         self._blocked_nav_reasons.pop(page_key, None)
+        if collector is not None:
+            self._collectors_by_page[page_key] = collector
+            collector.attach(page)
 
         try:
-            response = await page.goto(url, wait_until="load", timeout=clamped_timeout)
-            if clamped_settle > 0:
-                await page.wait_for_timeout(clamped_settle)
+            response = await self._goto_with_batch_flush(
+                page,
+                url,
+                timeout_ms=clamped_timeout,
+                collector=collector,
+            )
+            await self._settle_with_batch_flush(
+                page,
+                settle_time_ms=clamped_settle,
+                collector=collector,
+            )
 
             final_url = page.url
             # Second layer: verify final post-redirect URL against the fixture safety gate.
@@ -393,6 +496,8 @@ class BrowserSession:
                 allowed_port=self.allowed_port,
             )
             if not final_allowed:
+                if collector is not None:
+                    await collector.finalize(unfinished_reason="blocked")
                 return PageVisitResult(
                     requested_url=url,
                     final_url=None,
@@ -415,6 +520,8 @@ class BrowserSession:
                     not d.allowed and d.reason == proxy_reason for d in self._proxy.decisions
                 ):
                     if proxy_reason == BlockReason.UPSTREAM_CONNECT_FAILED.value:
+                        if collector is not None:
+                            await collector.finalize(unfinished_reason="navigation_error")
                         return PageVisitResult(
                             requested_url=url,
                             final_url=None,
@@ -427,6 +534,8 @@ class BrowserSession:
                             http_error=False,
                             navigation_error=f"Upstream connection failed: {proxy_reason}",
                         )
+                    if collector is not None:
+                        await collector.finalize(unfinished_reason="blocked")
                     return PageVisitResult(
                         requested_url=url,
                         final_url=None,
@@ -460,6 +569,9 @@ class BrowserSession:
                 nav_links.append(resolved)
                 redacted_links.append(redact_url(resolved))
 
+            if collector is not None:
+                await collector.finalize(unfinished_reason="page_ended")
+
             return PageVisitResult(
                 requested_url=url,
                 final_url=final_url,
@@ -473,6 +585,8 @@ class BrowserSession:
                 navigation_error=None,
             )
         except PlaywrightTimeoutError as exc:
+            if collector is not None:
+                await collector.finalize(unfinished_reason="timeout")
             blocked_reason = self._blocked_nav_reasons.get(page_key)
             return PageVisitResult(
                 requested_url=url,
@@ -487,6 +601,8 @@ class BrowserSession:
                 navigation_error=blocked_reason or f"Navigation timeout after {clamped_timeout}ms: {exc}",
             )
         except PlaywrightError as exc:
+            if collector is not None:
+                await collector.finalize(unfinished_reason="navigation_error")
             blocked_reason = self._blocked_nav_reasons.get(page_key)
             return PageVisitResult(
                 requested_url=url,
@@ -502,10 +618,19 @@ class BrowserSession:
             )
         finally:
             self._blocked_nav_reasons.pop(page_key, None)
+            self._collectors_by_page.pop(page_key, None)
+            if collector is not None and not collector.is_closed:
+                collector.close(unfinished_reason="cancelled")
             try:
-                await page.close()
+                if collector is not None:
+                    await collector.close_popups()
+                try:
+                    await page.close()
+                finally:
+                    self.last_page_closed = page.is_closed()
             finally:
-                self.last_page_closed = page.is_closed()
+                if collector is not None:
+                    collector.flush_remaining_sync()
 
 
 async def visit(

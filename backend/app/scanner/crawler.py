@@ -23,10 +23,12 @@ from app.config import (
     DEFAULT_MAX_DEPTH,
     DEFAULT_MAX_PAGES,
     DEFAULT_PAGE_TIMEOUT_MS,
+    DEFAULT_REQUEST_BATCH_SIZE,
     DEFAULT_SETTLE_TIME_MS,
     FIXTURE_ALLOWED_HOSTS,
     MAX_DEPTH_CAP,
     MAX_PAGES_CAP,
+    MAX_REQUESTS_PER_PAGE,
     MIN_DEPTH,
     MIN_PAGE_TIMEOUT_MS,
     MIN_PAGES,
@@ -38,6 +40,7 @@ from app.config import (
 from app.models import Page, Scan
 from app.scanner import url_policy
 from app.scanner.browser import BrowserSession
+from app.scanner.collectors import PageRequestCollector
 
 
 @dataclass(frozen=True)
@@ -127,6 +130,8 @@ async def crawl(
     allow_localhost: bool | None = None,
     allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
     allowed_port: int | None = None,
+    max_requests_per_page: int = MAX_REQUESTS_PER_PAGE,
+    request_batch_size: int = DEFAULT_REQUEST_BATCH_SIZE,
 ) -> CrawlResult:
     """Run a bounded breadth-first crawl for ``scan`` and persist ``pages`` rows.
 
@@ -251,7 +256,11 @@ async def crawl(
     )
 
     async def _visit_cancellable(
-        url: str, *, page_timeout_ms_arg: int, settle_time_ms_arg: int
+        url: str,
+        *,
+        page_timeout_ms_arg: int,
+        settle_time_ms_arg: int,
+        collector_arg: PageRequestCollector,
     ):
         # Before starting each visit, check cancel_event so a cancel arriving between
         # the between-page check and visit startup is never missed.
@@ -263,6 +272,7 @@ async def crawl(
                 url,
                 page_timeout_ms=page_timeout_ms_arg,
                 settle_time_ms=settle_time_ms_arg,
+                collector=collector_arg,
             )
 
         visit_task = asyncio.create_task(
@@ -270,6 +280,7 @@ async def crawl(
                 url,
                 page_timeout_ms=page_timeout_ms_arg,
                 settle_time_ms=settle_time_ms_arg,
+                collector=collector_arg,
             )
         )
         # During a visit, ONLY cancel_event is watched (never poll should_cancel()).
@@ -369,6 +380,28 @@ async def crawl(
                     db.commit()
                     continue
 
+                current_page = _upsert_page(
+                    db,
+                    pages_by_key,
+                    scan_id=scan.id,
+                    real_url=real_url,
+                    norm_key=norm_key,
+                    depth=depth,
+                    status=pages_by_key[norm_key].status if norm_key in pages_by_key else "queued",
+                    links_json=pages_by_key[norm_key].links_json if norm_key in pages_by_key else [],
+                )
+                if current_page.id is None:
+                    db.flush()
+
+                collector = PageRequestCollector(
+                    db=db,
+                    scan_id=scan.id,
+                    page_id=current_page.id,
+                    proxy=session.proxy,
+                    max_requests_per_page=max_requests_per_page,
+                    batch_size=request_batch_size,
+                )
+
                 remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
                 effective_timeout_ms = min(page_timeout_ms, remaining_ms)
                 effective_settle_ms = min(settle_time_ms, max(0, remaining_ms - 50))
@@ -378,8 +411,11 @@ async def crawl(
                         real_url,
                         page_timeout_ms_arg=effective_timeout_ms,
                         settle_time_ms_arg=effective_settle_ms,
+                        collector_arg=collector,
                     )
                 except Exception:
+                    for warning in collector.build_warnings(redact_url(real_url)):
+                        _append_warning(scan, warning)
                     _upsert_page(
                         db,
                         pages_by_key,
@@ -396,7 +432,11 @@ async def crawl(
                         timed_out_by_scan_budget = True
                     continue
 
+                for warning in collector.build_warnings(redact_url(real_url)):
+                    _append_warning(scan, warning)
+
                 if visit_result is None:
+                    db.commit()
                     stop_reason = "cancelled"
                     break
 
