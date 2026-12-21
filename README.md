@@ -179,7 +179,7 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 
 ## Phase 5: Frontend MVP
 
-Parts 5a and 5b are implemented (5c request table and 5d evidence drawer are pending).
+Parts 5a, 5b and 5c are implemented (5d evidence drawer is pending).
 
 ### Part 5a: Scan form and progress panel
 
@@ -232,6 +232,17 @@ The dashboard fetches `GET /api/scans/{id}/graph` only after the scan reaches a 
 - **Filters:** the Party filter reloads the graph with `first_party=true|false`; the Resource type filter applies to resource nodes in expanded domain view. Changing view or domain resets the resource-type selection, and **Clear filters** resets party and resource-type filters. Loading, empty, and error states are shown in the graph panel, with **Retry graph** for failed graph requests.
 - **Untrusted text:** scanned titles, URLs, domain names, and API errors are rendered as plain text only, with no HTML injection, clickable scanned URLs, HTML tooltips, or browser storage of scan data.
 
+### Part 5c: Request table
+
+After a scan reaches a terminal status, the dashboard loads captured requests from `GET /api/scans/{id}/requests` and visited pages from `GET /api/scans/{id}/pages` (for the page filter).
+
+- **Table columns:** request ID, status (success codes, failures, blocked, unfinished, with plain-text failure detail and redirect source), method, resource type, URL, causing page (title and URL, plus page ID), start offset, duration, and size. Missing timings and sizes render as `—`.
+- **Filters:** Domain, Resource type, Status code (validated as a whole number from 100 to 599), and Page (populated from the scan's pages). Filters are applied together with **Apply filters**, reset pagination to the first page, and can be reset with **Clear filters**. The page filter shows loading and reload states if pages cannot be loaded.
+- **Pagination:** requests are requested in deterministic ascending ID order with page sizes of 25 (default), 50, or 100. The footer shows the visible range, total, and page number, with Previous/Next controls.
+- **States:** the panel explains that requests appear after the scan stops while running, and shows empty states for scans with no requests or filters with no matches. Request errors render the shared error notice with **Retry requests**.
+- **Untrusted text:** request URLs, page titles, failure text, and errors are rendered as plain text only, with no HTML injection, clickable scanned URLs, HTML tooltips, or browser storage.
+- **Out of scope for this part:** rows are not yet clickable; the evidence drawer is Part 5d.
+
 #### Frontend checks
 
 ```bash
@@ -249,6 +260,6 @@ cd backend
 
 #### Frontend scope and security
 
-- 5a includes scaffolding, the typed API client for create/status/cancel, the scan form and the progress panel. 5b adds the Cytoscape graph view and graph API client.
-- The request table and evidence drawer are later parts (5c–5d). The current backend has no dedicated evidence lookup or single-request lookup route; see `AGENTS.md` Phase 5 notes.
+- 5a includes scaffolding, the typed API client for create/status/cancel, the scan form and the progress panel. 5b adds the Cytoscape graph view and graph API client. 5c adds the requests/pages API clients and the paginated, filterable request table.
+- The evidence drawer is a later part (5d). The current backend has no dedicated evidence lookup or single-request lookup route; see `AGENTS.md` Phase 5 notes.
 - All scanned/backend text (titles, URLs, warnings, errors) is rendered as plain text only; scanned URLs are not clickable links and scan data is not stored in browser storage. The full rules are in `AGENTS.md` Section 3.

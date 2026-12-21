@@ -9,6 +9,8 @@ import type {
   ScanCounters,
   ScanCreateResponse,
   ScanGraphResponse,
+  ScanPagesResponse,
+  ScanRequestsResponse,
   ScanStatusResponse,
 } from './types/api';
 
@@ -70,6 +72,28 @@ function makeGraph(overrides: Partial<ScanGraphResponse> = {}): ScanGraphRespons
     domain: null,
     nodes: [],
     edges: [],
+    ...overrides,
+  };
+}
+
+function makePages(overrides: Partial<ScanPagesResponse> = {}): ScanPagesResponse {
+  return {
+    scan_id: 'scan-1',
+    total: 0,
+    limit: 500,
+    offset: 0,
+    items: [],
+    ...overrides,
+  };
+}
+
+function makeRequests(overrides: Partial<ScanRequestsResponse> = {}): ScanRequestsResponse {
+  return {
+    scan_id: 'scan-1',
+    total: 0,
+    limit: 25,
+    offset: 0,
+    items: [],
     ...overrides,
   };
 }
@@ -240,7 +264,9 @@ describe('scan dashboard', () => {
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
       .mockImplementationOnce(() => firstPoll.promise)
       .mockImplementationOnce(() => secondPoll.promise)
-      .mockResolvedValueOnce(jsonResponse(makeGraph()));
+      .mockResolvedValueOnce(jsonResponse(makeGraph()))
+      .mockResolvedValueOnce(jsonResponse(makePages()))
+      .mockResolvedValueOnce(jsonResponse(makeRequests()));
 
     render(<App />);
     fireEvent.change(screen.getByLabelText('URL'), {
@@ -288,18 +314,25 @@ describe('scan dashboard', () => {
     expect(within(region).getByText('Scan completed.')).toBeInTheDocument();
     expect(within(region).queryByRole('button', { name: 'Cancel scan' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
     expect(
       within(screen.getByRole('region', { name: 'Graph' })).getByText(
         'No graph data is available for this scan.',
       ),
     ).toBeInTheDocument();
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
+    expect(
+      within(screen.getByRole('region', { name: 'Requests' })).getByText(
+        'No requests were captured for this scan.',
+      ),
+    ).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 
   it('stops polling when the component unmounts', async () => {
@@ -390,7 +423,9 @@ describe('scan dashboard', () => {
       .mockResolvedValueOnce(
         jsonResponse(makeStatus({ status: 'cancelled', cancel_requested: true })),
       )
-      .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'cancelled' })));
+      .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'cancelled' })))
+      .mockResolvedValueOnce(jsonResponse(makePages()))
+      .mockResolvedValueOnce(jsonResponse(makeRequests()));
 
     render(<App />);
     fireEvent.change(screen.getByLabelText('URL'), {
@@ -426,14 +461,16 @@ describe('scan dashboard', () => {
       within(region).queryByRole('button', { name: 'Cancelling…' }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
     expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1');
     expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
   });
 
   it('shows a failed gate scan, renders untrusted values as plain text, and stops polling', async () => {
@@ -462,7 +499,9 @@ describe('scan dashboard', () => {
           }),
         ),
       )
-      .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'failed' })));
+      .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'failed' })))
+      .mockResolvedValueOnce(jsonResponse(makePages()))
+      .mockResolvedValueOnce(jsonResponse(makeRequests()));
 
     render(<App />);
     fireEvent.change(screen.getByLabelText('URL'), {
@@ -484,7 +523,7 @@ describe('scan dashboard', () => {
     expect(region.querySelector('img, script, a')).toBeNull();
     expect(document.querySelector('img')).toBeNull();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
     expect(
       within(screen.getByRole('region', { name: 'Graph' })).getByText(
@@ -495,6 +534,6 @@ describe('scan dashboard', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 });

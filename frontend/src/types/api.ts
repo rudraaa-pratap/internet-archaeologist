@@ -1,10 +1,8 @@
 /**
- * Hand-written request/response types for the 5a routes.
+ * Hand-written request/response types for the API routes used by the frontend.
  *
  * Sources:
- * - ScanRequest, ScanConfigOut, ScanCreateResponse, ScanCountersOut,
- *   ScanStatusResponse, ScanCancelResponse, ErrorDetail, ErrorResponse:
- *   backend/app/schemas.py
+ * - backend/app/schemas.py
  * - Error status/code behavior and clamping warnings:
  *   backend/app/api/scans.py, backend/app/main.py, backend/app/scanner/url_policy.py
  *
@@ -140,4 +138,53 @@ export interface ScanGraphResponse {
   domain: string | null;
   nodes: GraphNode[];
   edges: GraphEdge[];
+}
+
+/** Mirror of backend RequestOut. */
+export interface CapturedRequest {
+  id: number;
+  page_id: number;
+  url: string;
+  method: string;
+  resource_type: string;
+  status_code: number | null;
+  started_ms: number | null;
+  duration_ms: number | null;
+  size_bytes: number | null;
+  failed: boolean;
+  failure_text: string | null;
+  blocked: boolean;
+  redirected_from_id: number | null;
+  page_url: string;
+  page_title: string | null;
+}
+
+/** Mirror of backend ScanRequestsResponse (`GET /api/scans/{scan_id}/requests`). */
+export interface ScanRequestsResponse {
+  scan_id: string;
+  total: number;
+  limit: number;
+  offset: number;
+  items: CapturedRequest[];
+}
+
+/** Mirror of backend PageOut. */
+export interface ScanPage {
+  id: number;
+  url: string;
+  norm_key: string;
+  title: string | null;
+  depth: number;
+  status: string;
+  visited_at: string | null;
+  links_json: string[];
+}
+
+/** Mirror of backend ScanPagesResponse (`GET /api/scans/{scan_id}/pages`). */
+export interface ScanPagesResponse {
+  scan_id: string;
+  total: number;
+  limit: number;
+  offset: number;
+  items: ScanPage[];
 }

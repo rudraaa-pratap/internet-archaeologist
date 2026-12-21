@@ -7,6 +7,7 @@ import { ScanForm } from '../components/ScanForm';
 import { isActiveStatus } from '../components/polling';
 import { useScanPolling } from '../components/useScanPolling';
 import { GraphView } from '../graph/GraphView';
+import { RequestTable } from '../components/RequestTable';
 import type { ScanRequest } from '../types/api';
 
 interface ActiveScan {
@@ -101,6 +102,12 @@ export function DashboardPage() {
 
         <GraphView
           key={`graph-${activeScan?.scanId ?? 'no-scan'}`}
+          scanId={activeScan?.scanId ?? null}
+          scanStatus={scan?.status ?? null}
+        />
+
+        <RequestTable
+          key={`requests-${activeScan?.scanId ?? 'no-scan'}`}
           scanId={activeScan?.scanId ?? null}
           scanStatus={scan?.status ?? null}
         />

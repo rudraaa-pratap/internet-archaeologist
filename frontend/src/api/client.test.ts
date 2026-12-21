@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, errorTitle, readableError, toApiError } from './errors';
 import { getScanGraph } from './graph';
+import { getScanPages } from './pages';
+import { getScanRequests } from './requests';
 import { cancelScan, createScan, getScan } from './scans';
 import type { ScanCreateResponse, ScanRequest } from '../types/api';
 
@@ -119,6 +121,51 @@ describe('typed API client', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ scan_id: 'scan-1', nodes: [], edges: [] }));
     await getScanGraph('scan-1');
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/scans/scan-1/graph');
+  });
+
+  it('builds request query parameters for pagination and filters', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ scan_id: 'a/b', total: 0, limit: 50, offset: 25, items: [] }),
+    );
+    await getScanRequests('a/b', {
+      limit: 50,
+      offset: 25,
+      domain: '  127.0.0.1  ',
+      resourceType: 'script',
+      statusCode: 404,
+      pageId: 7,
+    });
+    const call = fetchMock.mock.calls[0];
+    expect(call?.[0]).toBe(
+      '/api/scans/a%2Fb/requests?limit=50&offset=25&domain=127.0.0.1&resource_type=script&status_code=404&page_id=7',
+    );
+    expect(call?.[1]?.method).toBeUndefined();
+  });
+
+  it('omits unset request query parameters and blank domains', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ scan_id: 'scan-1', total: 0, limit: 100, offset: 0, items: [] }),
+    );
+    await getScanRequests('scan-1', { domain: '   ', resourceType: '' });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/scans/scan-1/requests');
+  });
+
+  it('builds pages query parameters and encodes the scan id', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ scan_id: 'a/b', total: 0, limit: 500, offset: 0, items: [] }),
+    );
+    await getScanPages('a/b', { limit: 500, offset: 0 });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      '/api/scans/a%2Fb/pages?limit=500&offset=0',
+    );
+  });
+
+  it('omits unset pages query parameters', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ scan_id: 'scan-1', total: 0, limit: 100, offset: 0, items: [] }),
+    );
+    await getScanPages('scan-1');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/scans/scan-1/pages');
   });
 
   it('maps a structured backend error envelope to one ApiError', async () => {
