@@ -179,7 +179,7 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 
 ## Phase 5: Frontend MVP
 
-Parts 5a, 5b and 5c are implemented (5d evidence drawer is pending).
+Parts 5a, 5b, 5c and 5d are implemented.
 
 ### Part 5a: Scan form and progress panel
 
@@ -241,7 +241,16 @@ After a scan reaches a terminal status, the dashboard loads captured requests fr
 - **Pagination:** requests are requested in deterministic ascending ID order with page sizes of 25 (default), 50, or 100. The footer shows the visible range, total, and page number, with Previous/Next controls.
 - **States:** the panel explains that requests appear after the scan stops while running, and shows empty states for scans with no requests or filters with no matches. Request errors render the shared error notice with **Retry requests**.
 - **Untrusted text:** request URLs, page titles, failure text, and errors are rendered as plain text only, with no HTML injection, clickable scanned URLs, HTML tooltips, or browser storage.
-- **Out of scope for this part:** rows are not yet clickable; the evidence drawer is Part 5d.
+
+### Part 5d: Evidence drawer
+
+Selecting a request row (click, `Enter`/`Space`, or its request-ID button) or a graph edge (tapping an edge on the canvas, choosing an incident edge in node details, or choosing an edge from the request's evidence list) opens a right-hand evidence drawer. The drawer loads `GET /api/scans/{id}/export` once per scan and resolves evidence client-side without any new backend routes.
+
+- **Request evidence:** shows the request's full observed fields (ID, status, method, resource type, status code, start offset, duration, size, failed/blocked flags, redirect source, failure detail, and URL), the page that caused it (ID, status, depth, title, and URL), and every graph edge that references the request with its relation, endpoints, and occurrence count. Each edge can be selected in place.
+- **Edge evidence:** shows the edge's relation, count, source and target nodes, and its attached evidence: the sample request for `PAGE_REQUESTED`, `RESOURCE_HOSTED_ON`, and `DOMAIN_USED_BY_PAGE` edges, or the evidence page for `PAGE_LINKS_TO` edges. Cross-links navigate directly between edge and request evidence in the same drawer.
+- **States and accessibility:** explains loading, export errors (with **Retry evidence**), and missing references. The drawer closes with **Close**, `Escape`, or the backdrop and restores focus to the previously focused control.
+- **Untrusted text:** all request, page, node, and error values are rendered as plain text only, with no HTML injection, clickable scanned URLs, HTML tooltips, or browser storage.
+- **Existing API only:** the current backend has no dedicated evidence lookup or single-request lookup route; the drawer uses the existing export payload (`pages`, `requests`, and all graph nodes/edges) and makes no backend or schema changes.
 
 #### Frontend checks
 
@@ -260,6 +269,6 @@ cd backend
 
 #### Frontend scope and security
 
-- 5a includes scaffolding, the typed API client for create/status/cancel, the scan form and the progress panel. 5b adds the Cytoscape graph view and graph API client. 5c adds the requests/pages API clients and the paginated, filterable request table.
-- The evidence drawer is a later part (5d). The current backend has no dedicated evidence lookup or single-request lookup route; see `AGENTS.md` Phase 5 notes.
+- 5a includes scaffolding, the typed API client for create/status/cancel, the scan form and the progress panel. 5b adds the Cytoscape graph view and graph API client. 5c adds the requests/pages API clients and the paginated, filterable request table. 5d adds request/edge selection and the evidence drawer backed by the existing scan export endpoint.
+- The current backend has no dedicated evidence lookup or single-request lookup route; the drawer reads the existing `/export` response once per scan. See `AGENTS.md` Phase 5 notes.
 - All scanned/backend text (titles, URLs, warnings, errors) is rendered as plain text only; scanned URLs are not clickable links and scan data is not stored in browser storage. The full rules are in `AGENTS.md` Section 3.

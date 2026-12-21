@@ -9,9 +9,15 @@ interface NodeDetailsProps {
   graph: ScanGraphResponse;
   selectedNodeId: number | null;
   onExpandDomain: (node: GraphNode) => void;
+  onSelectEdge: (edgeId: number) => void;
 }
 
-export function NodeDetails({ graph, selectedNodeId, onExpandDomain }: NodeDetailsProps) {
+export function NodeDetails({
+  graph,
+  selectedNodeId,
+  onExpandDomain,
+  onSelectEdge,
+}: NodeDetailsProps) {
   const selectedNode =
     selectedNodeId === null
       ? null
@@ -134,10 +140,17 @@ export function NodeDetails({ graph, selectedNodeId, onExpandDomain }: NodeDetai
                     ? '←'
                     : '↺';
               return (
-                <li key={edge.id} className="break-words text-xs text-slate-600">
-                  <span className="font-medium text-slate-700">{edge.relation}</span> {arrow}{' '}
-                  {edge.otherNodeLabel}{' '}
-                  <span className="whitespace-nowrap">(×{edge.count})</span>
+                <li key={edge.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectEdge(edge.id)}
+                    aria-label={`View evidence for edge ${edge.id}`}
+                    className="w-full break-words rounded-md px-1 py-0.5 text-left text-xs text-slate-600 hover:bg-white hover:text-slate-900 hover:underline focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-500"
+                  >
+                    <span className="font-medium text-slate-700">{edge.relation}</span> {arrow}{' '}
+                    {edge.otherNodeLabel}{' '}
+                    <span className="whitespace-nowrap">(×{edge.count})</span>
+                  </button>
                 </li>
               );
             })}

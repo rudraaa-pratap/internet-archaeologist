@@ -8,6 +8,7 @@ import type {
   ScanConfig,
   ScanCounters,
   ScanCreateResponse,
+  ScanExportResponse,
   ScanGraphResponse,
   ScanPagesResponse,
   ScanRequestsResponse,
@@ -332,6 +333,122 @@ describe('scan dashboard', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
     });
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it('opens the evidence drawer from a request row and loads scan export once', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    const page = {
+      id: 1,
+      url: 'http://127.0.0.1:8001/',
+      norm_key: 'http://127.0.0.1:8001/',
+      title: 'Home — Fixture',
+      depth: 0,
+      status: 'visited' as const,
+      visited_at: null,
+      links_json: [],
+    };
+    const request = {
+      id: 12,
+      page_id: 1,
+      url: 'http://127.0.0.1:8001/static/app.js',
+      method: 'GET',
+      resource_type: 'script',
+      status_code: 200,
+      started_ms: 15,
+      duration_ms: 20,
+      size_bytes: 800,
+      failed: false,
+      failure_text: null,
+      blocked: false,
+      redirected_from_id: null,
+      page_url: 'http://127.0.0.1:8001/',
+      page_title: 'Home — Fixture',
+    };
+    const exportData: ScanExportResponse = {
+      scan: {
+        id: 'scan-1',
+        start_url: 'http://127.0.0.1:8001/',
+        status: 'completed',
+        started_at: null,
+        finished_at: null,
+        elapsed_ms: 100,
+        error: null,
+        cancel_requested: false,
+        warnings: [],
+      },
+      config: {},
+      environment: null,
+      limitations: '',
+      pages: [page],
+      requests: [request],
+      domains: [],
+      graph: {
+        nodes: [
+          {
+            id: 1,
+            node_type: 'page',
+            stable_key: 'page:http://127.0.0.1:8001/',
+            label: 'Home — Fixture',
+            metadata: {},
+          },
+          {
+            id: 2,
+            node_type: 'resource',
+            stable_key: 'resource:http://127.0.0.1:8001/static/app.js',
+            label: 'http://127.0.0.1:8001/static/app.js',
+            metadata: {},
+          },
+        ],
+        edges: [
+          {
+            id: 11,
+            source_id: 1,
+            target_id: 2,
+            relation: 'PAGE_REQUESTED',
+            request_id: 12,
+            evidence_page_id: null,
+            metadata: { count: 1 },
+          },
+        ],
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'completed' })))
+      .mockResolvedValueOnce(jsonResponse(makeGraph()))
+      .mockResolvedValueOnce(jsonResponse(makePages({ total: 1, items: [page] })))
+      .mockResolvedValueOnce(jsonResponse(makeRequests({ total: 1, items: [request] })))
+      .mockResolvedValueOnce(jsonResponse(exportData));
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Open evidence for request #12' }),
+    );
+    await flushAsync();
+    const dialog = screen.getByRole('dialog', { name: 'Evidence' });
+    expect(within(dialog).getByText('Request fields')).toBeInTheDocument();
+    expect(within(dialog).getByText('http://127.0.0.1:8001/static/app.js')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Graph edges referencing this request (1)'),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/export');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close evidence drawer' }));
+    expect(screen.queryByRole('dialog', { name: 'Evidence' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open evidence for request #12' }));
+    await flushAsync();
+    expect(screen.getByRole('dialog', { name: 'Evidence' })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 

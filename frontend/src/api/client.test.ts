@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, errorTitle, readableError, toApiError } from './errors';
+import { getScanExport } from './export';
 import { getScanGraph } from './graph';
 import { getScanPages } from './pages';
 import { getScanRequests } from './requests';
@@ -114,6 +115,25 @@ describe('typed API client', () => {
     expect(call?.[0]).toBe(
       '/api/scans/a%2Fb/graph?view=expanded&domain=127.0.0.1&first_party=false&resource_type=script',
     );
+    expect(call?.[1]?.method).toBeUndefined();
+  });
+
+  it('uses the export endpoint and encodes the scan id', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        scan: { id: 'a/b' },
+        config: {},
+        environment: null,
+        limitations: '',
+        pages: [],
+        requests: [],
+        domains: [],
+        graph: { nodes: [], edges: [] },
+      }),
+    );
+    await getScanExport('a/b');
+    const call = fetchMock.mock.calls[0];
+    expect(call?.[0]).toBe('/api/scans/a%2Fb/export');
     expect(call?.[1]?.method).toBeUndefined();
   });
 

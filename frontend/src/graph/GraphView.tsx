@@ -24,6 +24,8 @@ import {
 interface GraphViewProps {
   scanId: string | null;
   scanStatus: ScanStatus | null;
+  selectedEdgeId?: number | null;
+  onSelectEdge?: (edgeId: number) => void;
 }
 
 type PartyFilter = 'all' | 'first' | 'third';
@@ -54,7 +56,12 @@ function GraphLegend() {
   );
 }
 
-export function GraphView({ scanId, scanStatus }: GraphViewProps) {
+export function GraphView({
+  scanId,
+  scanStatus,
+  selectedEdgeId = null,
+  onSelectEdge,
+}: GraphViewProps) {
   const [viewMode, setViewMode] = useState<GraphViewMode>('overview');
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
   const [domainOptions, setDomainOptions] = useState<string[]>([]);
@@ -453,8 +460,10 @@ export function GraphView({ scanId, scanStatus }: GraphViewProps) {
                   <GraphCanvas
                     graph={loadedGraph}
                     selectedNodeId={selectedNodeId}
+                    selectedEdgeId={selectedEdgeId}
                     searchMatchIds={searchMatchIds}
                     onSelectNode={setSelectedNodeId}
+                    onSelectEdge={(edgeId) => onSelectEdge?.(edgeId)}
                   />
                   <GraphLegend />
                 </div>
@@ -462,6 +471,7 @@ export function GraphView({ scanId, scanStatus }: GraphViewProps) {
                   graph={loadedGraph}
                   selectedNodeId={selectedNodeId}
                   onExpandDomain={handleExpandDomain}
+                  onSelectEdge={(edgeId) => onSelectEdge?.(edgeId)}
                 />
               </div>
             </>

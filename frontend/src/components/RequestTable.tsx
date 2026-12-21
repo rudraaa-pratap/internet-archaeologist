@@ -29,6 +29,8 @@ import {
 interface RequestTableProps {
   scanId: string | null;
   scanStatus: ScanStatus | null;
+  onSelectRequest?: (requestId: number) => void;
+  selectedRequestId?: number | null;
 }
 
 interface RequestFilters {
@@ -62,7 +64,12 @@ function isRequestPageSize(value: number): value is (typeof REQUEST_PAGE_SIZES)[
   return value === 25 || value === 50 || value === 100;
 }
 
-export function RequestTable({ scanId, scanStatus }: RequestTableProps) {
+export function RequestTable({
+  scanId,
+  scanStatus,
+  onSelectRequest,
+  selectedRequestId = null,
+}: RequestTableProps) {
   const [domainDraft, setDomainDraft] = useState('');
   const [resourceTypeDraft, setResourceTypeDraft] = useState('');
   const [statusDraft, setStatusDraft] = useState('');
@@ -537,14 +544,53 @@ export function RequestTable({ scanId, scanStatus }: RequestTableProps) {
                       <tbody className="divide-y divide-slate-200 bg-white">
                         {currentResponse.items.map((request) => {
                           const pageTitle = requestPageTitle(request);
+                          const isSelected = selectedRequestId === request.id;
+                          const selectable = onSelectRequest !== undefined;
                           return (
                             <tr
                               key={request.id}
                               data-request-id={request.id}
-                              className="align-top"
+                              tabIndex={selectable ? 0 : undefined}
+                              onClick={
+                                selectable ? () => onSelectRequest(request.id) : undefined
+                              }
+                              onKeyDown={
+                                selectable
+                                  ? (event) => {
+                                      if (event.target !== event.currentTarget) {
+                                        return;
+                                      }
+                                      if (event.key === 'Enter' || event.key === ' ') {
+                                        event.preventDefault();
+                                        onSelectRequest(request.id);
+                                      }
+                                    }
+                                  : undefined
+                              }
+                              className={`align-top ${
+                                isSelected
+                                  ? 'bg-slate-100'
+                                  : selectable
+                                    ? 'cursor-pointer hover:bg-slate-50'
+                                    : ''
+                              }`}
                             >
                               <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-700">
-                                #{request.id}
+                                {selectable ? (
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      onSelectRequest(request.id);
+                                    }}
+                                    aria-label={`Open evidence for request #${request.id}`}
+                                    className="rounded text-slate-800 underline decoration-slate-400 underline-offset-2 hover:text-slate-950 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                                  >
+                                    #{request.id}
+                                  </button>
+                                ) : (
+                                  <>#{request.id}</>
+                                )}
                               </td>
                               {renderStatusCell(request)}
                               <td className="whitespace-nowrap px-3 py-2 text-slate-700">

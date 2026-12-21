@@ -628,6 +628,47 @@ describe('RequestTable', () => {
     expect(within(region).queryByText(/Could not load pages/)).not.toBeInTheDocument();
   });
 
+  it('opens request evidence from a row click, keyboard, or ID button and marks selection', async () => {
+    const onSelectRequest = vi.fn<(requestId: number) => void>();
+    const fetchMock = stubFetch();
+    const { rerender } = render(
+      <RequestTable
+        scanId="scan-1"
+        scanStatus="completed"
+        onSelectRequest={onSelectRequest}
+      />,
+    );
+    await waitForRequests(fetchMock, 1, '7 requests');
+
+    const row = requestRow(11);
+    expect(row).toHaveAttribute('tabindex', '0');
+    fireEvent.click(row);
+    expect(onSelectRequest).toHaveBeenLastCalledWith(11);
+
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(onSelectRequest).toHaveBeenLastCalledWith(11);
+    fireEvent.keyDown(row, { key: ' ' });
+    expect(onSelectRequest).toHaveBeenCalledTimes(3);
+
+    const idButton = within(row).getByRole('button', {
+      name: 'Open evidence for request #11',
+    });
+    fireEvent.click(idButton);
+    expect(onSelectRequest).toHaveBeenCalledTimes(4);
+    expect(onSelectRequest).toHaveBeenLastCalledWith(11);
+
+    rerender(
+      <RequestTable
+        scanId="scan-1"
+        scanStatus="completed"
+        onSelectRequest={onSelectRequest}
+        selectedRequestId={11}
+      />,
+    );
+    expect(requestRow(11).className).toContain('bg-slate-100');
+    expect(requestRow(12).className).not.toContain('bg-slate-100');
+  });
+
   it('renders untrusted request and page values as plain text only', async () => {
     const maliciousTitle = '<img src=x onerror="window.__xss = 1">Home';
     const maliciousPageUrl = '<script>window.__xss = 2</script>';

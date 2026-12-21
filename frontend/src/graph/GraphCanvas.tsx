@@ -117,6 +117,16 @@ const GRAPH_STYLES: cytoscape.StylesheetJson = [
       'target-arrow-color': '#94a3b8',
     },
   },
+  {
+    selector: 'edge.graph-edge-selected',
+    style: {
+      'width': 4,
+      'line-color': '#0f172a',
+      'target-arrow-color': '#0f172a',
+      'opacity': 1,
+      'z-index': 10,
+    },
+  },
 ];
 
 const GRAPH_LAYOUT: cytoscape.GridLayoutOptions = {
@@ -130,7 +140,7 @@ const GRAPH_LAYOUT: cytoscape.GridLayoutOptions = {
   nodeDimensionsIncludeLabels: true,
 };
 
-function readCytoscapeNodeId(target: unknown): number | null {
+function readCytoscapeId(target: unknown): string | null {
   if (typeof target !== 'object' || target === null || !('id' in target)) {
     return null;
   }
@@ -139,33 +149,60 @@ function readCytoscapeNodeId(target: unknown): number | null {
     return null;
   }
   const raw: unknown = Reflect.apply(idFunction, target, []);
-  if (typeof raw !== 'string') {
+  return typeof raw === 'string' ? raw : null;
+}
+
+function readCytoscapeNodeId(target: unknown): number | null {
+  const raw = readCytoscapeId(target);
+  if (raw === null) {
     return null;
   }
   const parsed = Number(raw);
   return Number.isInteger(parsed) ? parsed : null;
 }
 
+function readCytoscapeEdgeId(target: unknown): number | null {
+  const raw = readCytoscapeId(target);
+  if (raw === null) {
+    return null;
+  }
+  const match = /^edge-(\d+)$/.exec(raw);
+  if (match === null) {
+    return null;
+  }
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) ? parsed : null;
+}
+
 interface GraphCanvasProps {
   graph: ScanGraphResponse;
   selectedNodeId: number | null;
+  selectedEdgeId: number | null;
   searchMatchIds: Set<number> | null;
   onSelectNode: (nodeId: number | null) => void;
+  onSelectEdge: (edgeId: number) => void;
 }
 
 export function GraphCanvas({
   graph,
   selectedNodeId,
+  selectedEdgeId,
   searchMatchIds,
   onSelectNode,
+  onSelectEdge,
 }: GraphCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
   const onSelectRef = useRef(onSelectNode);
+  const onSelectEdgeRef = useRef(onSelectEdge);
 
   useEffect(() => {
     onSelectRef.current = onSelectNode;
   }, [onSelectNode]);
+
+  useEffect(() => {
+    onSelectEdgeRef.current = onSelectEdge;
+  }, [onSelectEdge]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -186,6 +223,12 @@ export function GraphCanvas({
       const nodeId = readCytoscapeNodeId(event.target);
       if (nodeId !== null) {
         onSelectRef.current(nodeId);
+      }
+    });
+    cy.on('tap', 'edge', (event: cytoscape.EventObject) => {
+      const edgeId = readCytoscapeEdgeId(event.target);
+      if (edgeId !== null) {
+        onSelectEdgeRef.current(edgeId);
       }
     });
     cy.on('tap', (event: cytoscape.EventObject) => {
@@ -217,8 +260,12 @@ export function GraphCanvas({
         element.toggleClass('graph-search-match', isMatch);
         element.toggleClass('graph-search-dimmed', hasMatches && !isMatch);
       }
+      for (const edge of graph.edges) {
+        const element = cy.getElementById(`edge-${edge.id}`);
+        element.toggleClass('graph-edge-selected', selectedEdgeId === edge.id);
+      }
     });
-  }, [graph, selectedNodeId, searchMatchIds]);
+  }, [graph, selectedNodeId, selectedEdgeId, searchMatchIds]);
 
   return (
     <div

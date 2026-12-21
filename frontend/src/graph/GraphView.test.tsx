@@ -25,6 +25,7 @@ interface FakeCore {
   getElementById: (id: string) => FakeElement;
   destroy: () => void;
   emitTapNode: (id: string) => void;
+  emitTapEdge: (id: string) => void;
   emitTapBackground: () => void;
 }
 
@@ -97,6 +98,14 @@ const { cytoscapeMock, cyInstances } = vi.hoisted(() => {
         const event = { target: { id: () => id } };
         for (const entry of handlers) {
           if (entry.event === 'tap' && (entry.selector === 'node' || entry.selector === undefined)) {
+            entry.handler(event);
+          }
+        }
+      },
+      emitTapEdge(id) {
+        const event = { target: { id: () => id } };
+        for (const entry of handlers) {
+          if (entry.event === 'tap' && (entry.selector === 'edge' || entry.selector === undefined)) {
             entry.handler(event);
           }
         }
@@ -452,6 +461,7 @@ describe('GraphView', () => {
     expect(new Set([pageColor, domainColor, resourceColor]).size).toBe(3);
     expect(selectorStyle('node.graph-node-third-party')?.['border-style']).toBe('dashed');
     expect(selectorStyle('node.graph-selected')?.['border-width']).toBe(5);
+    expect(selectorStyle('edge.graph-edge-selected')?.['line-color']).toBe('#0f172a');
 
     expect(screen.getByRole('img', { name: 'Interactive graph canvas' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Graph legend' })).toBeInTheDocument();
@@ -502,6 +512,47 @@ describe('GraphView', () => {
         'Select a node in the graph or a search result to see its counts and connected pages.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('selects edges from the canvas and incident edge list', async () => {
+    const fetchMock = stubFetch();
+    const onSelectEdge = vi.fn<(edgeId: number) => void>();
+    const { rerender } = render(
+      <GraphView
+        scanId="scan-1"
+        scanStatus="completed"
+        selectedEdgeId={12}
+        onSelectEdge={onSelectEdge}
+      />,
+    );
+    await waitForGraph(fetchMock, 1, '4 nodes · 6 edges');
+
+    const cy = latestCy();
+    expect(cy.getElementById('edge-12').classes['graph-edge-selected']).toBe(true);
+    expect(cy.getElementById('edge-11').classes['graph-edge-selected']).toBe(false);
+
+    act(() => {
+      cy.emitTapEdge('edge-14');
+    });
+    expect(onSelectEdge).toHaveBeenLastCalledWith(14);
+
+    rerender(
+      <GraphView
+        scanId="scan-1"
+        scanStatus="completed"
+        selectedEdgeId={14}
+        onSelectEdge={onSelectEdge}
+      />,
+    );
+    expect(cy.getElementById('edge-14').classes['graph-edge-selected']).toBe(true);
+    expect(cy.getElementById('edge-12').classes['graph-edge-selected']).toBe(false);
+
+    act(() => {
+      cy.emitTapNode('1');
+    });
+    const details = screen.getByRole('complementary', { name: 'Selected node details' });
+    fireEvent.click(within(details).getByRole('button', { name: 'View evidence for edge 14' }));
+    expect(onSelectEdge).toHaveBeenLastCalledWith(14);
   });
 
   it('searches nodes, highlights matches, dims other nodes, and selects matches', async () => {

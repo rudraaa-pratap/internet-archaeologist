@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { toApiError, type ApiError } from '../api/errors';
 import { isAbortError } from '../api/guards';
 import { createScan } from '../api/scans';
+import { EvidenceDrawer } from '../components/EvidenceDrawer';
 import { ProgressPanel } from '../components/ProgressPanel';
 import { ScanForm } from '../components/ScanForm';
 import { isActiveStatus } from '../components/polling';
 import { useScanPolling } from '../components/useScanPolling';
+import type { EvidenceSelection } from '../components/evidenceModel';
 import { GraphView } from '../graph/GraphView';
 import { RequestTable } from '../components/RequestTable';
 import type { ScanRequest } from '../types/api';
@@ -21,6 +23,8 @@ export function DashboardPage() {
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<ApiError | null>(null);
   const createController = useRef<AbortController | null>(null);
+  const [evidenceSelection, setEvidenceSelection] = useState<EvidenceSelection | null>(null);
+  const activeScanId = activeScan?.scanId ?? null;
 
   useEffect(() => {
     return () => {
@@ -28,6 +32,10 @@ export function DashboardPage() {
       createController.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    setEvidenceSelection(null);
+  }, [activeScanId]);
 
   const polling = useScanPolling(activeScan?.scanId ?? null);
   const scan = polling.scan;
@@ -104,12 +112,33 @@ export function DashboardPage() {
           key={`graph-${activeScan?.scanId ?? 'no-scan'}`}
           scanId={activeScan?.scanId ?? null}
           scanStatus={scan?.status ?? null}
+          selectedEdgeId={
+            evidenceSelection?.kind === 'edge' ? evidenceSelection.edgeId : null
+          }
+          onSelectEdge={(edgeId) => setEvidenceSelection({ kind: 'edge', edgeId })}
         />
 
         <RequestTable
           key={`requests-${activeScan?.scanId ?? 'no-scan'}`}
           scanId={activeScan?.scanId ?? null}
           scanStatus={scan?.status ?? null}
+          selectedRequestId={
+            evidenceSelection?.kind === 'request' ? evidenceSelection.requestId : null
+          }
+          onSelectRequest={(requestId) =>
+            setEvidenceSelection({ kind: 'request', requestId })
+          }
+        />
+
+        <EvidenceDrawer
+          key={`evidence-${activeScan?.scanId ?? 'no-scan'}`}
+          scanId={activeScan?.scanId ?? null}
+          selection={evidenceSelection}
+          onClose={() => setEvidenceSelection(null)}
+          onSelectRequest={(requestId) =>
+            setEvidenceSelection({ kind: 'request', requestId })
+          }
+          onSelectEdge={(edgeId) => setEvidenceSelection({ kind: 'edge', edgeId })}
         />
       </main>
     </div>

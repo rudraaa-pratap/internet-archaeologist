@@ -188,3 +188,42 @@ export interface ScanPagesResponse {
   offset: number;
   items: ScanPage[];
 }
+
+/** Mirror of backend DomainOut. */
+export interface ExportDomain {
+  id: number;
+  hostname: string;
+  registrable_domain: string;
+  is_first_party: boolean;
+}
+
+/** Mirror of backend ExportGraphOut. */
+export interface ExportGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+/** Mirror of backend ExportScanMetaOut. */
+export interface ExportScanMeta {
+  id: string;
+  start_url: string;
+  status: ScanStatus;
+  started_at: string | null;
+  finished_at: string | null;
+  elapsed_ms: number | null;
+  error: string | null;
+  cancel_requested: boolean;
+  warnings: string[];
+}
+
+/** Mirror of backend ScanExportResponse (`GET /api/scans/{scan_id}/export`). */
+export interface ScanExportResponse {
+  scan: ExportScanMeta;
+  config: Record<string, unknown>;
+  environment: Record<string, unknown> | null;
+  limitations: string;
+  pages: ScanPage[];
+  requests: CapturedRequest[];
+  domains: ExportDomain[];
+  graph: ExportGraph;
+}
