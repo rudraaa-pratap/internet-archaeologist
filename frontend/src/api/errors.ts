@@ -24,6 +24,9 @@ const ERROR_TITLES: Record<string, string> = {
   SCAN_NOT_FOUND: 'Scan not found',
   NETWORK_ERROR: 'Connection problem',
   INVALID_RESPONSE: 'Unexpected server response',
+  INVALID_VIEW: 'Invalid graph view',
+  DOMAIN_REQUIRED: 'Domain required',
+  UNKNOWN_DOMAIN: 'Unknown domain',
 };
 
 export function errorTitle(code: string): string {

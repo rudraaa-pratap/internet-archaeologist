@@ -179,6 +179,8 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 
 ## Phase 5: Frontend MVP
 
+Parts 5a and 5b are implemented (5c request table and 5d evidence drawer are pending).
+
 ### Part 5a: Scan form and progress panel
 
 The React + TypeScript + Vite + Tailwind frontend lives in `frontend/`. The Vite dev server proxies `/api` to `http://127.0.0.1:8000`, so the backend needs no CORS changes. The scanner remains fixture-only.
@@ -220,6 +222,16 @@ Open `http://localhost:5173` and scan the fixture URL `http://127.0.0.1:8001/`.
 - The form sends URL, max pages (server cap 50) and max depth (server cap 3). Out-of-range integers are sent to the server so the real clamping warnings are displayed in the progress panel.
 - The progress panel polls `GET /api/scans/{id}` every 1.5 seconds, stops at `completed`/`cancelled`/`failed` and on unmount, and shows a Connection problem state with Retry if polling fails.
 
+### Part 5b: Interactive graph view
+
+The dashboard fetches `GET /api/scans/{id}/graph` only after the scan reaches a terminal status (`completed`, `cancelled`, or `failed`). The graph is rendered with the exact-pinned `cytoscape@3.35.1` dependency (no layout plugin).
+
+- **Overview layout:** `view=overview` shows page and domain nodes in a built-in Cytoscape grid layout. Pages are blue rounded rectangles, domains are amber diamonds, and resources (in expanded view) are green rounded rectangles. Third-party nodes have a dashed red border.
+- **Click to inspect:** tapping a node (or choosing a search result) opens the Selected node details panel with node metadata, counts, connected pages, and incident edges. Domain nodes include an **Expand domain** action that loads that domain's resource nodes and edges.
+- **Search:** the client-side search box matches node labels, URLs, domains, and node types. Matches are highlighted and other nodes are dimmed; matching nodes are also listed as buttons for keyboard selection.
+- **Filters:** the Party filter reloads the graph with `first_party=true|false`; the Resource type filter applies to resource nodes in expanded domain view. Changing view or domain resets the resource-type selection, and **Clear filters** resets party and resource-type filters. Loading, empty, and error states are shown in the graph panel, with **Retry graph** for failed graph requests.
+- **Untrusted text:** scanned titles, URLs, domain names, and API errors are rendered as plain text only, with no HTML injection, clickable scanned URLs, HTML tooltips, or browser storage of scan data.
+
 #### Frontend checks
 
 ```bash
@@ -237,6 +249,6 @@ cd backend
 
 #### Frontend scope and security
 
-- 5a includes scaffolding, the typed API client for create/status/cancel, the scan form and the progress panel.
-- Graph view, request table, and evidence drawer are later parts (5b–5d). The current backend has no dedicated evidence lookup or single-request lookup route; see `AGENTS.md` Phase 5 notes.
+- 5a includes scaffolding, the typed API client for create/status/cancel, the scan form and the progress panel. 5b adds the Cytoscape graph view and graph API client.
+- The request table and evidence drawer are later parts (5c–5d). The current backend has no dedicated evidence lookup or single-request lookup route; see `AGENTS.md` Phase 5 notes.
 - All scanned/backend text (titles, URLs, warnings, errors) is rendered as plain text only; scanned URLs are not clickable links and scan data is not stored in browser storage. The full rules are in `AGENTS.md` Section 3.

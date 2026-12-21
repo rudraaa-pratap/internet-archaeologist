@@ -8,6 +8,7 @@ import type {
   ScanConfig,
   ScanCounters,
   ScanCreateResponse,
+  ScanGraphResponse,
   ScanStatusResponse,
 } from './types/api';
 
@@ -61,6 +62,18 @@ function makeStatus(overrides: Partial<ScanStatusResponse> = {}): ScanStatusResp
   };
 }
 
+function makeGraph(overrides: Partial<ScanGraphResponse> = {}): ScanGraphResponse {
+  return {
+    scan_id: 'scan-1',
+    status: 'completed',
+    view: 'overview',
+    domain: null,
+    nodes: [],
+    edges: [],
+    ...overrides,
+  };
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -82,7 +95,7 @@ function deferred<T>(): {
   return { promise, resolve, reject };
 }
 
-async function flushAsync(rounds = 5): Promise<void> {
+async function flushAsync(rounds = 10): Promise<void> {
   await act(async () => {
     for (let index = 0; index < rounds; index += 1) {
       await Promise.resolve();
@@ -226,7 +239,8 @@ describe('scan dashboard', () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
       .mockImplementationOnce(() => firstPoll.promise)
-      .mockImplementationOnce(() => secondPoll.promise);
+      .mockImplementationOnce(() => secondPoll.promise)
+      .mockResolvedValueOnce(jsonResponse(makeGraph()));
 
     render(<App />);
     fireEvent.change(screen.getByLabelText('URL'), {
@@ -274,11 +288,18 @@ describe('scan dashboard', () => {
     expect(within(region).getByText('Scan completed.')).toBeInTheDocument();
     expect(within(region).queryByRole('button', { name: 'Cancel scan' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(
+      within(screen.getByRole('region', { name: 'Graph' })).getByText(
+        'No graph data is available for this scan.',
+      ),
+    ).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it('stops polling when the component unmounts', async () => {
@@ -368,7 +389,8 @@ describe('scan dashboard', () => {
       .mockResolvedValueOnce(jsonResponse(cancelResponse))
       .mockResolvedValueOnce(
         jsonResponse(makeStatus({ status: 'cancelled', cancel_requested: true })),
-      );
+      )
+      .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'cancelled' })));
 
     render(<App />);
     fireEvent.change(screen.getByLabelText('URL'), {
@@ -398,18 +420,20 @@ describe('scan dashboard', () => {
     });
     await flushAsync();
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(within(region).getByText('Cancelled')).toBeInTheDocument();
     expect(within(region).getByText('Scan cancelled.')).toBeInTheDocument();
     expect(
       within(region).queryByRole('button', { name: 'Cancelling…' }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1');
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
   it('shows a failed gate scan, renders untrusted values as plain text, and stops polling', async () => {
@@ -437,7 +461,8 @@ describe('scan dashboard', () => {
             error: maliciousError,
           }),
         ),
-      );
+      )
+      .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'failed' })));
 
     render(<App />);
     fireEvent.change(screen.getByLabelText('URL'), {
@@ -459,10 +484,17 @@ describe('scan dashboard', () => {
     expect(region.querySelector('img, script, a')).toBeNull();
     expect(document.querySelector('img')).toBeNull();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(
+      within(screen.getByRole('region', { name: 'Graph' })).getByText(
+        'No graph data is available for this scan.',
+      ),
+    ).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

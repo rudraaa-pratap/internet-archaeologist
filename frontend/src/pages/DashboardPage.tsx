@@ -6,6 +6,7 @@ import { ProgressPanel } from '../components/ProgressPanel';
 import { ScanForm } from '../components/ScanForm';
 import { isActiveStatus } from '../components/polling';
 import { useScanPolling } from '../components/useScanPolling';
+import { GraphView } from '../graph/GraphView';
 import type { ScanRequest } from '../types/api';
 
 interface ActiveScan {
@@ -67,7 +68,7 @@ export function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
+      <main className="mx-auto max-w-5xl space-y-6 px-4 py-10">
         <header>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Internet Archaeologist
@@ -89,13 +90,19 @@ export function DashboardPage() {
         />
 
         <ProgressPanel
-          key={activeScan?.scanId ?? 'no-scan'}
+          key={`progress-${activeScan?.scanId ?? 'no-scan'}`}
           scanId={activeScan?.scanId ?? null}
           startUrl={activeScan?.startUrl ?? null}
           initialWarnings={activeScan?.initialWarnings ?? []}
           scan={scan}
           pollError={polling.pollError}
           onRetry={polling.retry}
+        />
+
+        <GraphView
+          key={`graph-${activeScan?.scanId ?? 'no-scan'}`}
+          scanId={activeScan?.scanId ?? null}
+          scanStatus={scan?.status ?? null}
         />
       </main>
     </div>

@@ -268,7 +268,7 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 ### Phase 5 — Frontend MVP (Parts 5a–5d)
 
 - **Goal (`guide.pdf`)**: A browser UI where a person can run a scan, watch progress, and investigate the graph, request table, and evidence drawer.
-- **Part 5a — implemented (awaiting approval; 5b–5d not started)**:
+- **Part 5a — approved (commit `77d1649`)**:
   - `frontend/` scaffolded with React, TypeScript, Vite, and Tailwind CSS in the approved layout (`src/api`, `src/components`, `src/graph`, `src/pages`, `src/types`). Exact-pinned dependencies and `package-lock.json` are committed; no `^` ranges.
   - Vite dev proxy forwards `/api` to `http://127.0.0.1:8000`; no backend CORS changes.
   - Typed API client (`src/api/scans.ts`, `src/api/client.ts`, `src/api/errors.ts`) covers create, status, and cancel. Types are hand-written from `backend/app/schemas.py` and documented in `src/types/api.ts`; no OpenAPI generator dependency.
@@ -278,10 +278,19 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 - **Part 5a decisions**:
   - Out-of-range integer inputs are sent to the server intentionally so the real clamping warnings can be shown; the form validates only URL presence and whole-number fields.
   - Polling uses a single in-flight request and schedules the next poll only after the current response/error resolves; a poll error pauses polling until Retry.
+- **Part 5b — implemented (awaiting approval; 5c–5d not started)**:
+  - Added exact-pinned `cytoscape@3.35.1` (bundled TypeScript declarations, no `@types/cytoscape` and no layout plugin).
+  - `src/api/graph.ts` builds `GET /api/scans/{id}/graph` queries (`view`, `domain`, `first_party`, `resource_type`); `src/api/errors.ts` maps `INVALID_VIEW`, `DOMAIN_REQUIRED`, and `UNKNOWN_DOMAIN`.
+  - `src/graph/graphModel.ts` contains pure helpers for safe display labels/types, search matching across labels/URLs/domains/node types, resource-type collection, Cytoscape element conversion with third-party classes, and node details/counts/connected pages/incident edges.
+  - `src/graph/GraphCanvas.tsx` owns Cytoscape init/destroy, node-type colours and shapes, third-party/search/selected/dimmed classes, built-in `grid` layout (`cols: 4`, fit with labels), and tap handlers. Self-loop `PAGE_LINKS_TO` edges are excluded from connected-page lists.
+  - `src/graph/NodeDetails.tsx` shows metadata, counts, connected pages, incident edges, and an **Expand domain** action for domain nodes.
+  - `src/graph/GraphView.tsx` fetches only for terminal scan statuses with abort cleanup, exposes view/domain/party/resource-type controls, search with accessible matching-node buttons, Clear filters, Retry graph, loading/empty/error states, legend, and plain-text rendering. Changing view or domain resets resource-type selection; resource type applies only in expanded domain view.
+  - `DashboardPage.tsx` mounts `<GraphView>` alongside `<ProgressPanel>` with distinct keys (`progress-…`, `graph-…`) and widens the page container to `max-w-5xl`.
+  - Tests cover graph query/error mapping, pure graph helpers (`graphModel.test.ts`), and `GraphView` UI with mocked `cytoscape` (terminal gating, fetch URLs, node/background selection, details counts/connected pages, search highlighting, party/resource filters, expanded view/domain switching, expand-domain flow, empty/error/retry states, untrusted HTML plain-text rendering, and `cy.destroy()` on unmount). A local Playwright smoke check also verified real Cytoscape canvas rendering, interactions, filter requests, and zero console errors against the fixture site.
 - **Backend gaps for 5b–5d (do not add silently; ask first)**:
   - No evidence lookup route and no single-request/single-page-by-id route. Graph edges expose `request_id` XOR `evidence_page_id`; `/export` contains all pages, requests, domains, and graph edges, and `/graph` + `/requests?page_id=` + `/pages` can be combined.
   - `/requests` filters only `domain`, `resource_type`, `status_code`, and `page_id` (no `blocked`, `failed`, `method`, `redirected_from_id`, or text search). `/pages` accepts only `limit`/`offset`. There is no scan list/history route and no delete route yet (delete is Phase 6); `export.environment` stays `null` until Phase 6.
-- **5b–5d (pending approval)**: Cytoscape graph, paginated/filterable request table, and evidence drawer. Do not start until Part 5a is approved.
+- **5c–5d (pending approval)**: Paginated/filterable request table and evidence drawer. Do not start until Part 5b is approved.
 
 ---
 

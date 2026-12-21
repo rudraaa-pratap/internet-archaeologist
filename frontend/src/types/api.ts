@@ -81,3 +81,63 @@ export interface ScanCancelResponse {
   status: ScanStatus;
   cancel_requested: boolean;
 }
+
+export type GraphView = 'overview' | 'expanded';
+
+export type GraphNodeType = 'page' | 'domain' | 'resource';
+
+export type GraphEdgeRelation =
+  | 'PAGE_LINKS_TO'
+  | 'DOMAIN_USED_BY_PAGE'
+  | 'PAGE_REQUESTED'
+  | 'RESOURCE_HOSTED_ON';
+
+/** Known metadata fields emitted by backend/app/analysis/graph_builder.py. */
+export interface GraphNodeMetadata {
+  url?: string;
+  norm_key?: string;
+  depth?: number;
+  status?: string;
+  hostnames?: string[];
+  is_first_party?: boolean;
+  resource_types?: string[];
+  hostname?: string;
+  registrable_domain?: string;
+  [key: string]: unknown;
+}
+
+/** Known metadata fields emitted on graph edges. */
+export interface GraphEdgeMetadata {
+  count?: number;
+  [key: string]: unknown;
+}
+
+/** Mirror of backend GraphNodeOut. */
+export interface GraphNode {
+  id: number;
+  node_type: GraphNodeType;
+  stable_key: string;
+  label: string;
+  metadata: GraphNodeMetadata;
+}
+
+/** Mirror of backend GraphEdgeOut. */
+export interface GraphEdge {
+  id: number;
+  source_id: number;
+  target_id: number;
+  relation: GraphEdgeRelation;
+  request_id: number | null;
+  evidence_page_id: number | null;
+  metadata: GraphEdgeMetadata;
+}
+
+/** Mirror of backend ScanGraphResponse (`GET /api/scans/{scan_id}/graph`). */
+export interface ScanGraphResponse {
+  scan_id: string;
+  status: ScanStatus;
+  view: GraphView;
+  domain: string | null;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}

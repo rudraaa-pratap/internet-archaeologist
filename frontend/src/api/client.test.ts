@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, errorTitle, readableError, toApiError } from './errors';
+import { getScanGraph } from './graph';
 import { cancelScan, createScan, getScan } from './scans';
 import type { ScanCreateResponse, ScanRequest } from '../types/api';
 
@@ -90,6 +91,36 @@ describe('typed API client', () => {
     expect(call?.[1]?.method).toBe('POST');
   });
 
+  it('builds graph query parameters for view, domain, party and resource type', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        scan_id: 'a/b',
+        status: 'completed',
+        view: 'expanded',
+        domain: '127.0.0.1',
+        nodes: [],
+        edges: [],
+      }),
+    );
+    await getScanGraph('a/b', {
+      view: 'expanded',
+      domain: '127.0.0.1',
+      firstParty: false,
+      resourceType: 'script',
+    });
+    const call = fetchMock.mock.calls[0];
+    expect(call?.[0]).toBe(
+      '/api/scans/a%2Fb/graph?view=expanded&domain=127.0.0.1&first_party=false&resource_type=script',
+    );
+    expect(call?.[1]?.method).toBeUndefined();
+  });
+
+  it('omits unset graph query parameters', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ scan_id: 'scan-1', nodes: [], edges: [] }));
+    await getScanGraph('scan-1');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/scans/scan-1/graph');
+  });
+
   it('maps a structured backend error envelope to one ApiError', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(
@@ -147,6 +178,9 @@ describe('typed API client', () => {
     expect(errorTitle('INVALID_CONFIG')).toBe('Invalid scan settings');
     expect(errorTitle('SCAN_ALREADY_RUNNING')).toBe('A scan is already running');
     expect(errorTitle('SCAN_NOT_FOUND')).toBe('Scan not found');
+    expect(errorTitle('INVALID_VIEW')).toBe('Invalid graph view');
+    expect(errorTitle('DOMAIN_REQUIRED')).toBe('Domain required');
+    expect(errorTitle('UNKNOWN_DOMAIN')).toBe('Unknown domain');
     expect(errorTitle('SOMETHING_NEW')).toBe('Request failed');
   });
 

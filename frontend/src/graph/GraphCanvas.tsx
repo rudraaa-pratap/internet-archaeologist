@@ -1,0 +1,231 @@
+import { useEffect, useRef } from 'react';
+import cytoscape from 'cytoscape';
+import type { ScanGraphResponse } from '../types/api';
+import { toCytoscapeElements } from './graphModel';
+
+const GRAPH_STYLES: cytoscape.StylesheetJson = [
+  {
+    selector: 'node',
+    style: {
+      'background-color': '#64748b',
+      'border-color': '#ffffff',
+      'border-width': 2,
+      'label': 'data(label)',
+      'color': '#0f172a',
+      'font-size': 10,
+      'text-valign': 'bottom',
+      'text-halign': 'center',
+      'text-margin-y': 6,
+      'text-wrap': 'wrap',
+      'text-max-width': '120px',
+      'text-background-color': '#f8fafc',
+      'text-background-opacity': 0.9,
+      'text-background-padding': '2px',
+      'width': 34,
+      'height': 34,
+      'overlay-opacity': 0,
+    },
+  },
+  {
+    selector: 'node[nodeType = "page"]',
+    style: {
+      'background-color': '#2563eb',
+      'shape': 'round-rectangle',
+    },
+  },
+  {
+    selector: 'node[nodeType = "domain"]',
+    style: {
+      'background-color': '#d97706',
+      'shape': 'diamond',
+    },
+  },
+  {
+    selector: 'node[nodeType = "resource"]',
+    style: {
+      'background-color': '#059669',
+      'shape': 'round-rectangle',
+    },
+  },
+  {
+    selector: 'node.graph-node-third-party',
+    style: {
+      'border-color': '#b91c1c',
+      'border-style': 'dashed',
+    },
+  },
+  {
+    selector: 'node.graph-search-match',
+    style: {
+      'border-color': '#7c3aed',
+      'border-style': 'solid',
+      'border-width': 4,
+    },
+  },
+  {
+    selector: 'node.graph-selected',
+    style: {
+      'border-color': '#0f172a',
+      'border-style': 'solid',
+      'border-width': 5,
+    },
+  },
+  {
+    selector: 'node.graph-search-dimmed',
+    style: {
+      'opacity': 0.22,
+    },
+  },
+  {
+    selector: 'edge',
+    style: {
+      'width': 'mapData(count, 1, 7, 1, 4)',
+      'line-color': '#94a3b8',
+      'target-arrow-color': '#94a3b8',
+      'target-arrow-shape': 'triangle',
+      'curve-style': 'bezier',
+      'arrow-scale': 0.8,
+      'opacity': 0.7,
+      'overlay-opacity': 0,
+    },
+  },
+  {
+    selector: 'edge[relation = "PAGE_LINKS_TO"]',
+    style: {
+      'line-color': '#60a5fa',
+      'target-arrow-color': '#60a5fa',
+    },
+  },
+  {
+    selector: 'edge[relation = "DOMAIN_USED_BY_PAGE"]',
+    style: {
+      'line-color': '#f59e0b',
+      'target-arrow-color': '#f59e0b',
+    },
+  },
+  {
+    selector: 'edge[relation = "PAGE_REQUESTED"]',
+    style: {
+      'line-color': '#34d399',
+      'target-arrow-color': '#34d399',
+    },
+  },
+  {
+    selector: 'edge[relation = "RESOURCE_HOSTED_ON"]',
+    style: {
+      'line-color': '#94a3b8',
+      'target-arrow-color': '#94a3b8',
+    },
+  },
+];
+
+const GRAPH_LAYOUT: cytoscape.GridLayoutOptions = {
+  name: 'grid',
+  fit: true,
+  padding: 24,
+  avoidOverlap: true,
+  avoidOverlapPadding: 18,
+  condense: false,
+  cols: 4,
+  nodeDimensionsIncludeLabels: true,
+};
+
+function readCytoscapeNodeId(target: unknown): number | null {
+  if (typeof target !== 'object' || target === null || !('id' in target)) {
+    return null;
+  }
+  const idFunction: unknown = (target as { id?: unknown }).id;
+  if (typeof idFunction !== 'function') {
+    return null;
+  }
+  const raw: unknown = Reflect.apply(idFunction, target, []);
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) ? parsed : null;
+}
+
+interface GraphCanvasProps {
+  graph: ScanGraphResponse;
+  selectedNodeId: number | null;
+  searchMatchIds: Set<number> | null;
+  onSelectNode: (nodeId: number | null) => void;
+}
+
+export function GraphCanvas({
+  graph,
+  selectedNodeId,
+  searchMatchIds,
+  onSelectNode,
+}: GraphCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const cyRef = useRef<cytoscape.Core | null>(null);
+  const onSelectRef = useRef(onSelectNode);
+
+  useEffect(() => {
+    onSelectRef.current = onSelectNode;
+  }, [onSelectNode]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container === null) {
+      return;
+    }
+
+    const cy = cytoscape({
+      container,
+      elements: toCytoscapeElements(graph) as cytoscape.ElementDefinition[],
+      style: GRAPH_STYLES,
+      layout: GRAPH_LAYOUT,
+      minZoom: 0.2,
+      maxZoom: 4,
+    });
+
+    cy.on('tap', 'node', (event: cytoscape.EventObject) => {
+      const nodeId = readCytoscapeNodeId(event.target);
+      if (nodeId !== null) {
+        onSelectRef.current(nodeId);
+      }
+    });
+    cy.on('tap', (event: cytoscape.EventObject) => {
+      if (event.target === cy) {
+        onSelectRef.current(null);
+      }
+    });
+
+    cyRef.current = cy;
+
+    return () => {
+      cy.destroy();
+      cyRef.current = null;
+    };
+  }, [graph]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (cy === null) {
+      return;
+    }
+    const hasMatches = searchMatchIds !== null && searchMatchIds.size > 0;
+    cy.batch(() => {
+      for (const node of graph.nodes) {
+        const element = cy.getElementById(String(node.id));
+        const isSelected = selectedNodeId === node.id;
+        const isMatch = searchMatchIds !== null && searchMatchIds.has(node.id);
+        element.toggleClass('graph-selected', isSelected);
+        element.toggleClass('graph-search-match', isMatch);
+        element.toggleClass('graph-search-dimmed', hasMatches && !isMatch);
+      }
+    });
+  }, [graph, selectedNodeId, searchMatchIds]);
+
+  return (
+    <div
+      ref={containerRef}
+      role="img"
+      aria-label="Interactive graph canvas"
+      className="h-[520px] w-full rounded-md border border-slate-200 bg-slate-50"
+    />
+  );
+}
