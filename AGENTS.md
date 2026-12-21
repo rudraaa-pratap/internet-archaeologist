@@ -131,6 +131,14 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 5. **Bounded Browser Execution**: Never wait for `'networkidle'`; use page load + a bounded fixed `settle_time_ms` and hard `SCAN_TOTAL_TIMEOUT_S` / `PAGE_TIMEOUT_MS_CAP` timeouts. Always close Playwright contexts/browsers and the local egress proxy in a `finally` block.
 6. **Responsible Crawling**: Respect `robots.txt` as a visible warning, apply per-host throttling, identify the tool via `User-Agent`, and never bypass logins, CAPTCHAs, or rate limits.
 
+### Frontend Security Rules (all frontend code — mandatory)
+1. **Scanned data is untrusted**: Page titles, URLs, warnings, error/failure text, labels, and metadata from scanned websites or backend observations must always be treated as untrusted text, including when they appear in an API error envelope.
+2. **Plain text only**: Render untrusted values through React text children/nodes. Never use `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval`, or any API that parses untrusted strings as HTML.
+3. **No HTML tooltips**: Never pass untrusted values into HTML `title` attributes or any tooltip mechanism that injects HTML.
+4. **Scanned URLs are not links by default**: Show scanned URLs as plain text, not clickable anchors. Only add links if the user explicitly approves them in a later part; if approved, use `rel="noopener noreferrer"` and include a clear warning.
+5. **No browser storage of scan data**: Never store scan data, API responses, or untrusted payloads in `localStorage`, `sessionStorage`, cookies, or IndexedDB. Keep scan state in memory.
+6. **Typed unknown handling**: Do not use `any`. Parse `unknown` error payloads with type guards (centralized in `src/api/client.ts` and `src/api/errors.ts`) and keep backend validation authoritative; never silently clamp client-side.
+
 ---
 
 ## 4. Working Rules
@@ -256,6 +264,24 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 3. Query/filter names as above (`view`, `domain`, `first_party`, `resource_type`; requests `domain`, `resource_type`, `status_code`, `page_id`).
 4. Export full JSON now; `environment_json` passed through (populated in Phase 6); limitations text included now.
 5. Graph build failures/timeouts become scan warnings and never fail the scan itself.
+
+### Phase 5 — Frontend MVP (Parts 5a–5d)
+
+- **Goal (`guide.pdf`)**: A browser UI where a person can run a scan, watch progress, and investigate the graph, request table, and evidence drawer.
+- **Part 5a — implemented (awaiting approval; 5b–5d not started)**:
+  - `frontend/` scaffolded with React, TypeScript, Vite, and Tailwind CSS in the approved layout (`src/api`, `src/components`, `src/graph`, `src/pages`, `src/types`). Exact-pinned dependencies and `package-lock.json` are committed; no `^` ranges.
+  - Vite dev proxy forwards `/api` to `http://127.0.0.1:8000`; no backend CORS changes.
+  - Typed API client (`src/api/scans.ts`, `src/api/client.ts`, `src/api/errors.ts`) covers create, status, and cancel. Types are hand-written from `backend/app/schemas.py` and documented in `src/types/api.ts`; no OpenAPI generator dependency.
+  - One `ApiError`/`apiFetch` layer parses the real `{"error":{"code","message"}}` envelope, maps network failures, and renders readable messages for `INVALID_URL`, `BLOCKED_TARGET`, `INVALID_CONFIG`, `SCAN_ALREADY_RUNNING`, `SCAN_NOT_FOUND`, and the fixture-gate failed-scan error.
+  - Scan form (URL, max pages, max depth; shows server caps 50 pages and depth 3; submit disabled while active) and progress panel (1.5s chained-`setTimeout` polling, no overlapping requests, stops at terminal status/unmount, cancel with cancelling state, network “Connection problem” + Retry, create-response clamping warnings, warnings and `error` from status).
+  - Frontend tests use approved exact-pinned `vitest`, `jsdom@29.0.0` (Node 24.12-compatible), `@testing-library/react`, `@testing-library/dom`, `@testing-library/user-event`, and `@testing-library/jest-dom`; they cover form validation, backend/gate errors, clamping warnings, non-overlapping polling, terminal/unmount stop, network retry, cancel, and untrusted-text rendering.
+- **Part 5a decisions**:
+  - Out-of-range integer inputs are sent to the server intentionally so the real clamping warnings can be shown; the form validates only URL presence and whole-number fields.
+  - Polling uses a single in-flight request and schedules the next poll only after the current response/error resolves; a poll error pauses polling until Retry.
+- **Backend gaps for 5b–5d (do not add silently; ask first)**:
+  - No evidence lookup route and no single-request/single-page-by-id route. Graph edges expose `request_id` XOR `evidence_page_id`; `/export` contains all pages, requests, domains, and graph edges, and `/graph` + `/requests?page_id=` + `/pages` can be combined.
+  - `/requests` filters only `domain`, `resource_type`, `status_code`, and `page_id` (no `blocked`, `failed`, `method`, `redirected_from_id`, or text search). `/pages` accepts only `limit`/`offset`. There is no scan list/history route and no delete route yet (delete is Phase 6); `export.environment` stays `null` until Phase 6.
+- **5b–5d (pending approval)**: Cytoscape graph, paginated/filterable request table, and evidence drawer. Do not start until Part 5a is approved.
 
 ---
 

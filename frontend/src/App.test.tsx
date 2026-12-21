@@ -1,0 +1,468 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from './App';
+import { POLL_INTERVAL_MS } from './components/polling';
+import type {
+  ScanCancelResponse,
+  ScanConfig,
+  ScanCounters,
+  ScanCreateResponse,
+  ScanStatusResponse,
+} from './types/api';
+
+function makeConfig(overrides: Partial<ScanConfig> = {}): ScanConfig {
+  return {
+    max_pages: 20,
+    max_depth: 2,
+    same_origin_only: true,
+    page_timeout_ms: 15000,
+    settle_time_ms: 1500,
+    ...overrides,
+  };
+}
+
+function makeCounters(overrides: Partial<ScanCounters> = {}): ScanCounters {
+  return {
+    pages_visited: 0,
+    requests_captured: 0,
+    domains: 0,
+    blocked_requests: 0,
+    failed_requests: 0,
+    ...overrides,
+  };
+}
+
+function makeCreateResponse(overrides: Partial<ScanCreateResponse> = {}): ScanCreateResponse {
+  return {
+    scan_id: 'scan-1',
+    status: 'queued',
+    start_url: 'http://127.0.0.1:8001/',
+    config: makeConfig(),
+    warnings: [],
+    ...overrides,
+  };
+}
+
+function makeStatus(overrides: Partial<ScanStatusResponse> = {}): ScanStatusResponse {
+  return {
+    scan_id: 'scan-1',
+    start_url: 'http://127.0.0.1:8001/',
+    status: 'queued',
+    started_at: null,
+    finished_at: null,
+    elapsed_ms: null,
+    counters: makeCounters(),
+    config: makeConfig(),
+    warnings: [],
+    cancel_requested: false,
+    error: null,
+    ...overrides,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flushAsync(rounds = 5): Promise<void> {
+  await act(async () => {
+    for (let index = 0; index < rounds; index += 1) {
+      await Promise.resolve();
+    }
+  });
+}
+
+function setupFetch(): ReturnType<typeof vi.fn<typeof fetch>> {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+function progressRegion(): HTMLElement {
+  return screen.getByRole('region', { name: 'Scan progress' });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('scan dashboard', () => {
+  it('shows the empty state, default values and server limits', () => {
+    render(<App />);
+    expect(screen.getByText(/No scan started yet/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('URL')).toHaveValue('');
+    expect(screen.getByLabelText('Max pages')).toHaveValue(20);
+    expect(screen.getByLabelText('Max depth')).toHaveValue(2);
+    expect(screen.getByText(/1–50 pages \(cap 50\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/cap depth 3/i)).toBeInTheDocument();
+  });
+
+  it('validates required fields and whole numbers before calling the API', async () => {
+    const fetchMock = setupFetch();
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('Max pages'), { target: { value: '1.5' } });
+    fireEvent.change(screen.getByLabelText('Max depth'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+
+    expect(await screen.findByText('Enter a URL to scan.')).toBeInTheDocument();
+    expect(screen.getByText('Max pages must be a whole number.')).toBeInTheDocument();
+    expect(screen.getByText('Max depth must be a whole number.')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['INVALID_URL', 'Invalid URL', 'URL must include an http or https scheme.'],
+    ['BLOCKED_TARGET', 'Target blocked', "Target IP '127.0.0.1' is not globally routable."],
+    ['INVALID_CONFIG', 'Invalid scan settings', 'max_pages: Input should be a valid integer'],
+    ['SCAN_ALREADY_RUNNING', 'A scan is already running', 'Another scan is already running (MAX_CONCURRENT_SCANS=1).'],
+  ])('shows a readable %s error from the backend', async (code, title, message) => {
+    const fetchMock = setupFetch();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: { code, message } }, 400));
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(screen.getByLabelText('URL'), 'http://127.0.0.1:8001/');
+    await user.click(screen.getByRole('button', { name: 'Start scan' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText(title)).toBeInTheDocument();
+    expect(within(alert).getByText(message)).toBeInTheDocument();
+    expect(within(alert).getByText(`Code: ${code}`)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
+  });
+
+  it('submits out-of-range limits and shows clamping warnings and loading state', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    const warnings = [
+      'max_pages clamped from 999 to 50 (server cap 50)',
+      'max_depth clamped from 9 to 3 (server cap 3)',
+    ];
+    const statusDeferred = deferred<Response>();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse({ warnings }), 201))
+      .mockImplementationOnce(() => statusDeferred.promise);
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.change(screen.getByLabelText('Max pages'), { target: { value: '999' } });
+    fireEvent.change(screen.getByLabelText('Max depth'), { target: { value: '9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const createCall = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(createCall?.[1]?.body))).toEqual({
+      url: 'http://127.0.0.1:8001/',
+      max_pages: 999,
+      max_depth: 9,
+    });
+
+    const region = progressRegion();
+    expect(within(region).getByText('Loading scan status…')).toBeInTheDocument();
+    expect(within(region).getByText(warnings[0]!)).toBeInTheDocument();
+    expect(within(region).getByText(warnings[1]!)).toBeInTheDocument();
+    expect(within(region).getByRole('button', { name: 'Cancel scan' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start scan' })).toBeDisabled();
+
+    statusDeferred.resolve(
+      jsonResponse(
+        makeStatus({
+          status: 'running',
+          elapsed_ms: 1500,
+          warnings,
+          counters: makeCounters({
+            pages_visited: 11,
+            requests_captured: 22,
+            domains: 33,
+            blocked_requests: 44,
+            failed_requests: 55,
+          }),
+        }),
+      ),
+    );
+    await flushAsync();
+
+    expect(within(region).queryByText('Loading scan status…')).not.toBeInTheDocument();
+    expect(within(region).getByText('Running')).toBeInTheDocument();
+    expect(within(region).getByText('1.5 s')).toBeInTheDocument();
+    expect(within(region).getByText('11')).toBeInTheDocument();
+    expect(within(region).getByText('22')).toBeInTheDocument();
+    expect(within(region).getByText('33')).toBeInTheDocument();
+    expect(within(region).getByText('44')).toBeInTheDocument();
+    expect(within(region).getByText('55')).toBeInTheDocument();
+    expect(within(region).getByText(warnings[0]!)).toBeInTheDocument();
+  });
+
+  it('polls without overlapping and stops at a completed status', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    const firstPoll = deferred<Response>();
+    const secondPoll = deferred<Response>();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockImplementationOnce(() => firstPoll.promise)
+      .mockImplementationOnce(() => secondPoll.promise);
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/scans/scan-1');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      firstPoll.resolve(jsonResponse(makeStatus({ status: 'running' })));
+      await firstPoll.promise;
+    });
+    await flushAsync();
+    expect(within(progressRegion()).getByText('Running')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS - 1);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      secondPoll.resolve(
+        jsonResponse(makeStatus({ status: 'completed', elapsed_ms: 2500 })),
+      );
+      await secondPoll.promise;
+    });
+    await flushAsync();
+
+    const region = progressRegion();
+    expect(within(region).getByText('Completed')).toBeInTheDocument();
+    expect(within(region).getByText('Scan completed.')).toBeInTheDocument();
+    expect(within(region).queryByRole('button', { name: 'Cancel scan' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops polling when the component unmounts', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'queued' })));
+
+    const { unmount } = render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a connection problem during polling and recovers with Retry', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          makeStatus({
+            status: 'queued',
+            counters: makeCounters({ pages_visited: 3, requests_captured: 7 }),
+          }),
+        ),
+      )
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'running' })));
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    });
+    await flushAsync();
+
+    const region = progressRegion();
+    const alert = within(region).getByRole('alert');
+    expect(within(alert).getByText('Connection problem')).toBeInTheDocument();
+    expect(within(alert).getByText(/Could not reach the backend API/)).toBeInTheDocument();
+    expect(within(region).getByText('Queued')).toBeInTheDocument();
+    expect(within(region).getByText('3')).toBeInTheDocument();
+    expect(within(region).getByText('7')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Retry' }));
+    await flushAsync();
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(within(region).queryByText('Connection problem')).not.toBeInTheDocument();
+    expect(within(region).getByText('Running')).toBeInTheDocument();
+  });
+
+  it('cancels a running scan, shows the cancelling state, and stops after cancelled', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    const cancelResponse: ScanCancelResponse = {
+      scan_id: 'scan-1',
+      status: 'running',
+      cancel_requested: true,
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'running' })))
+      .mockResolvedValueOnce(jsonResponse(cancelResponse))
+      .mockResolvedValueOnce(
+        jsonResponse(makeStatus({ status: 'cancelled', cancel_requested: true })),
+      );
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+
+    const region = progressRegion();
+    expect(within(region).getByText('Running')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start scan' })).toBeDisabled();
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Cancel scan' }));
+    await flushAsync();
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const cancelCall = fetchMock.mock.calls[2];
+    expect(cancelCall?.[0]).toBe('/api/scans/scan-1/cancel');
+    expect(cancelCall?.[1]?.method).toBe('POST');
+    expect(within(region).getByRole('button', { name: 'Cancelling…' })).toBeDisabled();
+    expect(
+      within(region).getByText('Cancellation requested. Waiting for the scan to stop.'),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    });
+    await flushAsync();
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(within(region).getByText('Cancelled')).toBeInTheDocument();
+    expect(within(region).getByText('Scan cancelled.')).toBeInTheDocument();
+    expect(
+      within(region).queryByRole('button', { name: 'Cancelling…' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('shows a failed gate scan, renders untrusted values as plain text, and stops polling', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    const maliciousWarning = '<script>window.__xss = 1</script> warning';
+    const maliciousError =
+      '<img src=x onerror="window.__xss = 2"> Non-fixture targets are disabled until the egress proxy is implemented';
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          makeCreateResponse({
+            start_url: 'http://example.com/?q=<img src=x onerror="window.__xss = 3">',
+            warnings: [maliciousWarning],
+          }),
+          201,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          makeStatus({
+            status: 'failed',
+            start_url: 'http://example.com/?q=<img src=x onerror="window.__xss = 3">',
+            warnings: [maliciousWarning],
+            error: maliciousError,
+          }),
+        ),
+      );
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://example.com/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+
+    const region = progressRegion();
+    const alert = within(region).getByRole('alert');
+    expect(within(alert).getByText('Scan failed')).toBeInTheDocument();
+    expect(within(alert).getByText(maliciousError)).toBeInTheDocument();
+    const statusValue = within(region).getByText('Status').nextElementSibling;
+    expect(statusValue).toHaveTextContent('Failed');
+    expect(within(region).getByText(maliciousWarning)).toBeInTheDocument();
+    expect(
+      within(region).getByText('http://example.com/?q=<img src=x onerror="window.__xss = 3">'),
+    ).toBeInTheDocument();
+    expect(region.querySelector('img, script, a')).toBeNull();
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from 'react';
+import { toApiError, type ApiError } from '../api/errors';
+import { isAbortError } from '../api/guards';
+import { createScan } from '../api/scans';
+import { ProgressPanel } from '../components/ProgressPanel';
+import { ScanForm } from '../components/ScanForm';
+import { isActiveStatus } from '../components/polling';
+import { useScanPolling } from '../components/useScanPolling';
+import type { ScanRequest } from '../types/api';
+
+interface ActiveScan {
+  scanId: string;
+  startUrl: string;
+  initialWarnings: string[];
+}
+
+export function DashboardPage() {
+  const [activeScan, setActiveScan] = useState<ActiveScan | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState<ApiError | null>(null);
+  const createController = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      createController.current?.abort();
+      createController.current = null;
+    };
+  }, []);
+
+  const polling = useScanPolling(activeScan?.scanId ?? null);
+  const scan = polling.scan;
+  const isScanActive =
+    activeScan !== null &&
+    (scan === null
+      ? polling.pollError?.code !== 'SCAN_NOT_FOUND'
+      : isActiveStatus(scan.status));
+
+  async function handleCreate(request: ScanRequest): Promise<void> {
+    createController.current?.abort();
+    const controller = new AbortController();
+    createController.current = controller;
+    setIsCreating(true);
+    setCreateError(null);
+
+    try {
+      const created = await createScan(request, controller.signal);
+      if (createController.current !== controller) {
+        return;
+      }
+      setActiveScan({
+        scanId: created.scan_id,
+        startUrl: created.start_url,
+        initialWarnings: created.warnings,
+      });
+    } catch (error) {
+      if (createController.current !== controller || isAbortError(error)) {
+        return;
+      }
+      setCreateError(toApiError(error));
+    } finally {
+      if (createController.current === controller) {
+        createController.current = null;
+        setIsCreating(false);
+      }
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
+        <header>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Internet Archaeologist
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Run a bounded fixture scan and watch browser-observed progress. Scanned values are shown
+            as plain text only.
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Public targets remain disabled while the scanner is in fixture-only mode.
+          </p>
+        </header>
+
+        <ScanForm
+          disabled={isScanActive}
+          isSubmitting={isCreating}
+          error={createError}
+          onSubmit={(request) => void handleCreate(request)}
+        />
+
+        <ProgressPanel
+          key={activeScan?.scanId ?? 'no-scan'}
+          scanId={activeScan?.scanId ?? null}
+          startUrl={activeScan?.startUrl ?? null}
+          initialWarnings={activeScan?.initialWarnings ?? []}
+          scan={scan}
+          pollError={polling.pollError}
+          onRetry={polling.retry}
+        />
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,83 @@
+/**
+ * Hand-written request/response types for the 5a routes.
+ *
+ * Sources:
+ * - ScanRequest, ScanConfigOut, ScanCreateResponse, ScanCountersOut,
+ *   ScanStatusResponse, ScanCancelResponse, ErrorDetail, ErrorResponse:
+ *   backend/app/schemas.py
+ * - Error status/code behavior and clamping warnings:
+ *   backend/app/api/scans.py, backend/app/main.py, backend/app/scanner/url_policy.py
+ *
+ * The OpenAPI document advertises 422 validation responses, but the running
+ * backend converts validation failures to HTTP 400 with the ErrorResponse shape.
+ */
+
+export type ScanStatus = 'queued' | 'running' | 'completed' | 'cancelled' | 'failed';
+
+export interface ErrorDetail {
+  code: string;
+  message: string;
+}
+
+export interface ErrorResponse {
+  error: ErrorDetail;
+}
+
+/** Mirror of backend ScanRequest (`POST /api/scans`). */
+export interface ScanRequest {
+  url: string;
+  max_pages?: number;
+  max_depth?: number;
+  same_origin_only?: boolean;
+  page_timeout_ms?: number;
+  settle_time_ms?: number;
+}
+
+/** Mirror of backend ScanConfigOut. */
+export interface ScanConfig {
+  max_pages: number;
+  max_depth: number;
+  same_origin_only: boolean;
+  page_timeout_ms: number;
+  settle_time_ms: number;
+}
+
+/** Mirror of backend ScanCreateResponse (`201` from `POST /api/scans`). */
+export interface ScanCreateResponse {
+  scan_id: string;
+  status: ScanStatus;
+  start_url: string;
+  config: ScanConfig;
+  warnings: string[];
+}
+
+/** Mirror of backend ScanCountersOut. */
+export interface ScanCounters {
+  pages_visited: number;
+  requests_captured: number;
+  domains: number;
+  blocked_requests: number;
+  failed_requests: number;
+}
+
+/** Mirror of backend ScanStatusResponse (`GET /api/scans/{scan_id}`). */
+export interface ScanStatusResponse {
+  scan_id: string;
+  start_url: string;
+  status: ScanStatus;
+  started_at: string | null;
+  finished_at: string | null;
+  elapsed_ms: number | null;
+  counters: ScanCounters;
+  config: ScanConfig;
+  warnings: string[];
+  cancel_requested: boolean;
+  error: string | null;
+}
+
+/** Mirror of backend ScanCancelResponse (`POST /api/scans/{scan_id}/cancel`). */
+export interface ScanCancelResponse {
+  scan_id: string;
+  status: ScanStatus;
+  cancel_requested: boolean;
+}

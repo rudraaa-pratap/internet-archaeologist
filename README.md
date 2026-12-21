@@ -174,3 +174,69 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 - `started_ms`/`duration_ms` are approximate event-arrival timings and `size_bytes` may be `null`; blocked requests store `status_code: null`, `blocked: true`, and a fixed reason code.
 - Public scanning remains disabled (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate) until Phase 3 Parts 3–4 verification and the Phase 6 hardening/firewall tests pass.
 - The React dashboard, delete/retention automation, and Docker packaging are later phases of the MVP.
+
+---
+
+## Phase 5: Frontend MVP
+
+### Part 5a: Scan form and progress panel
+
+The React + TypeScript + Vite + Tailwind frontend lives in `frontend/`. The Vite dev server proxies `/api` to `http://127.0.0.1:8000`, so the backend needs no CORS changes. The scanner remains fixture-only.
+
+Dependencies are pinned to exact versions in `frontend/package.json`, with `frontend/package-lock.json` committed. The frontend was verified with Node `v24.12.0` and npm `11.6.2`.
+
+#### Run the fixture site, backend and frontend together
+
+Prerequisite: complete the one-time Python/venv and Playwright Chromium setup in Phase 0. If `backend/data/archaeologist.db` does not exist yet, initialize it once from `backend/`:
+
+```bash
+cd backend
+../.venv/bin/python -m app.db
+cd ..
+```
+
+Then use three terminals from the repository root:
+
+1. **Fixture site** (primary `127.0.0.1:8001` and simulated third-party `localhost:8001`):
+   ```bash
+   .venv/bin/python fixtures/test-site/server.py
+   ```
+2. **Backend API** with the local fixture gate enabled:
+   ```bash
+   cd backend
+   DEV_ALLOW_LOCALHOST=true ../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+3. **Frontend** (installs exact locked dependencies once, then starts Vite on port `5173`):
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+
+Open `http://localhost:5173` and scan the fixture URL `http://127.0.0.1:8001/`.
+
+- `DEV_ALLOW_LOCALHOST=true` permits only the configured fixture hosts (`127.0.0.1`, `localhost`, `::1`) on the fixture port (`8001` by default). Never enable it in production.
+- Public targets remain disabled. Submitting a valid public URL creates a scan that fails with `"Non-fixture targets are disabled until the egress proxy is implemented"`, shown in the progress panel; blocked/invalid targets return errors on the form.
+- The form sends URL, max pages (server cap 50) and max depth (server cap 3). Out-of-range integers are sent to the server so the real clamping warnings are displayed in the progress panel.
+- The progress panel polls `GET /api/scans/{id}` every 1.5 seconds, stops at `completed`/`cancelled`/`failed` and on unmount, and shows a Connection problem state with Retry if polling fails.
+
+#### Frontend checks
+
+```bash
+cd frontend
+npm test
+npm run build
+```
+
+Backend tests remain green from `backend/`:
+
+```bash
+cd backend
+../.venv/bin/pytest -q
+```
+
+#### Frontend scope and security
+
+- 5a includes scaffolding, the typed API client for create/status/cancel, the scan form and the progress panel.
+- Graph view, request table, and evidence drawer are later parts (5b–5d). The current backend has no dedicated evidence lookup or single-request lookup route; see `AGENTS.md` Phase 5 notes.
+- All scanned/backend text (titles, URLs, warnings, errors) is rendered as plain text only; scanned URLs are not clickable links and scan data is not stored in browser storage. The full rules are in `AGENTS.md` Section 3.
