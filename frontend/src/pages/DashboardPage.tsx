@@ -3,6 +3,7 @@ import { toApiError, type ApiError } from '../api/errors';
 import { isAbortError } from '../api/guards';
 import { createScan } from '../api/scans';
 import { EvidenceDrawer } from '../components/EvidenceDrawer';
+import { IntelligencePanel } from '../components/IntelligencePanel';
 import { ProgressPanel } from '../components/ProgressPanel';
 import { ScanForm } from '../components/ScanForm';
 import { isActiveStatus } from '../components/polling';
@@ -106,6 +107,15 @@ export function DashboardPage() {
           scan={scan}
           pollError={polling.pollError}
           onRetry={polling.retry}
+        />
+
+        <IntelligencePanel
+          key={`intelligence-${activeScan?.scanId ?? 'no-scan'}`}
+          scanId={activeScan?.scanId ?? null}
+          scanStatus={scan?.status ?? null}
+          selectedSelection={evidenceSelection}
+          onSelectTechnology={(ruleId) => setEvidenceSelection({ kind: 'technology', ruleId })}
+          onSelectCategory={(ruleId) => setEvidenceSelection({ kind: 'category', ruleId })}
         />
 
         <GraphView

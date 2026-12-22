@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Performance waterfalls, historical comparison, blast radius, and the AI assistant (post-MVP Phases 8–10). Phase 7 technology fingerprinting, API pattern clustering, and third-party categories are inferred from stored observations by the backend; the Phase 7 frontend surface is still pending.
+- Performance waterfalls, historical comparison, blast radius, and the AI assistant (post-MVP Phases 8–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -380,9 +380,9 @@ Scan only sites you own or have explicit permission to inspect (for example, you
 
 ---
 
-## Phase 7: Intelligence (Backend)
+## Phase 7: Intelligence
 
-Phase 7 is being implemented in parts after the MVP. Parts 7a–7c are complete on the backend; the Phase 7 UI is not yet implemented.
+Phase 7 is implemented in parts after the MVP. Parts 7a–7d are complete: backend rules, safe capture, derived persistence, results API/export, and the frontend labels and click-through evidence UI.
 
 ### Part 7a: Versioned rule catalogs and offline detectors
 - `backend/app/analysis/intelligence/rules/technologies.v1.json` (catalog version `1.0.0`, 18 curated rules) matches script filenames, asset paths, allowlisted response headers, DOM markers, and domains. Each detection records the rule ID, catalog version, confidence, interpretation, and exact observed evidence (row IDs and matched pattern).
@@ -403,10 +403,28 @@ Phase 7 is being implemented in parts after the MVP. Parts 7a–7c are complete 
   - `api_patterns` clusters with interpretation `inferred`, request IDs, methods, page IDs, status counts, content types, redacted sample URLs, unique URL count, and duration aggregates;
   - `category_catalog_version`, matched `categories` with per-domain/page/request evidence and confidence, and `unclassified` third-party domains labeled `unknown` with an explanatory note.
 - Non-terminal scans return `200` with empty arrays; unknown scans return `404 SCAN_NOT_FOUND`.
-- `GET /api/scans/{id}/export` now includes the same intelligence payload under `intelligence`, and the export `limitations` text distinguishes observed rows from inferred intelligence.
-- The frontend labels and click-through evidence UI for technologies/categories/API patterns are the next Phase 7 part.
+- `GET /api/scans/{id}/export` includes the same intelligence payload under `intelligence`, and the export `limitations` text distinguishes observed rows from inferred intelligence.
+
+### Part 7d: Frontend intelligence labels and evidence UI
+- Added hand-written API types and `getScanIntelligence` for `GET /api/scans/{id}/intelligence`.
+- Added the **Intelligence** dashboard panel, which fetches only for terminal scans, supports loading/empty/error/retry states with abort cleanup, and displays:
+  - inferred technologies with category, confidence, evidence count, rule ID/version, and catalog versions;
+  - API pattern clusters with host, normalized path, methods, statuses, content types, contacting pages, and redacted original sample URLs (plus unique-URL count);
+  - third-party categories with description, confidence, rule ID/version, domains, and contacting pages;
+  - unclassified third-party domains labeled `Unknown` with their explanatory note.
+- Introduced shared `Observed` / `Inferred` / `Unknown` badges across the graph, requests table, intelligence panel, and evidence drawer.
+- Clicking a technology or category opens the existing evidence drawer with exact evidence and rule details:
+  - technologies show rule ID/version, catalog versions, confidence, bounded evidence items (kind, field, observed value, matched pattern, page/request references), and request cross-navigation;
+  - categories show rule ID/version, catalog version, confidence, contacting pages resolved to page titles/URLs from the export, per-domain evidence, matched domain, and request evidence with cross-navigation.
+- All scanned/backend intelligence values render as plain text with no anchors, HTML, `title` attributes, or browser storage.
 
 Run the Phase 7 backend tests from `backend/`:
 ```bash
 ../.venv/bin/pytest -q tests/test_intelligence_catalog.py tests/test_intelligence_technologies.py tests/test_intelligence_api_patterns.py tests/test_intelligence_categories.py tests/test_intelligence_capture.py tests/test_intelligence_builder.py tests/test_intelligence_api.py
+```
+
+Run the frontend tests and production build from `frontend/`:
+```bash
+npm test
+npm run build
 ```

@@ -10,6 +10,7 @@ import type {
   ScanStatus,
 } from '../types/api';
 import { ErrorNotice } from './ErrorNotice';
+import { InterpretationBadge } from './InterpretationBadge';
 import { isTerminalStatus } from './polling';
 import {
   DEFAULT_REQUEST_PAGE_SIZE,
@@ -323,9 +324,12 @@ export function RequestTable({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="requests-heading" className="text-lg font-semibold text-slate-900">
-            Requests
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="requests-heading" className="text-lg font-semibold text-slate-900">
+              Requests
+            </h2>
+            <InterpretationBadge interpretation="observed" />
+          </div>
           <p className="mt-1 text-xs text-slate-500">
             Browser-observed requests captured during the scan. Sensitive query values are
             redacted.

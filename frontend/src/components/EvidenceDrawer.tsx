@@ -10,13 +10,24 @@ import type {
   ScanPage,
 } from '../types/api';
 import { ErrorNotice } from './ErrorNotice';
+import { InterpretationBadge } from './InterpretationBadge';
 import {
+  resolveCategoryEvidence,
   resolveEdgeEvidence,
   resolveRequestEvidence,
+  resolveTechnologyEvidence,
   selectionSummary,
   type EvidenceEdgeReference,
   type EvidenceSelection,
 } from './evidenceModel';
+import {
+  categoryDisplayName,
+  confidenceLabel,
+  describeTechnologyEvidence,
+  formatPageIds,
+  pageReference,
+  requestReference,
+} from './intelligenceModel';
 import {
   formatRequestBytes,
   formatRequestMs,
@@ -170,9 +181,12 @@ function EdgeEvidenceView({
   return (
     <div className="space-y-5">
       <section aria-labelledby="edge-fields-heading">
-        <h3 id="edge-fields-heading" className="text-sm font-semibold text-slate-900">
-          Edge evidence
-        </h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id="edge-fields-heading" className="text-sm font-semibold text-slate-900">
+            Edge evidence
+          </h3>
+          <InterpretationBadge interpretation="observed" />
+        </div>
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">
           <DetailItem label="Edge ID">#{edge.id}</DetailItem>
           <DetailItem label="Relation">
@@ -262,9 +276,12 @@ function RequestEvidenceView({
   return (
     <div className="space-y-5">
       <section aria-labelledby="request-fields-heading">
-        <h3 id="request-fields-heading" className="text-sm font-semibold text-slate-900">
-          Request fields
-        </h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id="request-fields-heading" className="text-sm font-semibold text-slate-900">
+            Request fields
+          </h3>
+          <InterpretationBadge interpretation="observed" />
+        </div>
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">
           <DetailItem label="Request ID">#{request.id}</DetailItem>
           <DetailItem label="Status">{requestStatusLabel(request)}</DetailItem>
@@ -316,6 +333,283 @@ function RequestEvidenceView({
           Graph edges referencing this request ({referencingEdges.length})
         </h3>
         <ReferencingEdgeList edges={referencingEdges} onSelectEdge={onSelectEdge} />
+      </section>
+    </div>
+  );
+}
+
+function EvidenceRequestLink({
+  data,
+  requestId,
+  onSelectRequest,
+}: {
+  data: ScanExportResponse;
+  requestId: number;
+  onSelectRequest: (requestId: number) => void;
+}) {
+  return (
+    <div className="mt-1 rounded-md border border-slate-200 bg-white px-2.5 py-2">
+      <p className="break-all text-xs text-slate-700">
+        {requestReference(data.requests, requestId)}
+      </p>
+      <button
+        type="button"
+        onClick={() => onSelectRequest(requestId)}
+        aria-label={`View evidence for request ${requestId}`}
+        className="mt-1.5 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+      >
+        View request evidence
+      </button>
+    </div>
+  );
+}
+
+function TechnologyEvidenceView({
+  data,
+  ruleId,
+  onSelectRequest,
+}: {
+  data: ScanExportResponse;
+  ruleId: string;
+  onSelectRequest: (requestId: number) => void;
+}) {
+  const detection = resolveTechnologyEvidence(data, ruleId);
+  if (detection === null) {
+    return (
+      <p className="text-sm text-slate-600">
+        No evidence was found for technology rule {ruleId}.
+      </p>
+    );
+  }
+
+  const catalogVersions =
+    data.intelligence.technology_catalog_versions.length > 0
+      ? data.intelligence.technology_catalog_versions.join(', ')
+      : '—';
+  const shownCount = detection.evidence.length;
+
+  return (
+    <div className="space-y-5">
+      <section aria-labelledby="technology-fields-heading">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id="technology-fields-heading" className="text-sm font-semibold text-slate-900">
+            Technology evidence
+          </h3>
+          <InterpretationBadge interpretation={detection.interpretation} />
+        </div>
+        <p className="mt-2 break-words text-base font-semibold text-slate-900">
+          {detection.name || detection.rule_id}
+        </p>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+          <DetailItem label="Rule ID">{detection.rule_id || '—'}</DetailItem>
+          <DetailItem label="Rule version">{detection.rule_version || '—'}</DetailItem>
+          <DetailItem label="Catalog versions">{catalogVersions}</DetailItem>
+          <DetailItem label="Category">
+            {categoryDisplayName(detection.category)}
+          </DetailItem>
+          <DetailItem label="Confidence">
+            {confidenceLabel(detection.confidence)}
+          </DetailItem>
+          <DetailItem label="Evidence shown">
+            {shownCount} of {detection.evidence_total}
+          </DetailItem>
+          <DetailItem label="Description" wide>
+            {detection.description || '—'}
+          </DetailItem>
+        </dl>
+      </section>
+
+      <section aria-labelledby="technology-evidence-heading">
+        <h3 id="technology-evidence-heading" className="text-sm font-semibold text-slate-900">
+          Exact evidence ({shownCount})
+        </h3>
+        {shownCount === 0 ? (
+          <p className="mt-2 text-sm text-slate-600">
+            No evidence items are stored for this detection.
+          </p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {detection.evidence.map((item, index) => (
+              <li
+                key={`${index}-${item.kind}-${item.page_id ?? 'none'}-${item.request_id ?? 'none'}`}
+                className="rounded-md border border-slate-200 bg-slate-50 px-3 py-3"
+              >
+                <p className="text-sm font-medium text-slate-900">
+                  {describeTechnologyEvidence(item)}
+                </p>
+                <dl className="mt-2 space-y-2">
+                  {item.field !== null && item.field.trim().length > 0 && (
+                    <DetailItem label="Field">
+                      <span className="break-all">{item.field}</span>
+                    </DetailItem>
+                  )}
+                  <DetailItem label="Observed value" wide>
+                    <span className="break-all font-mono text-xs">
+                      {item.observed_value || '—'}
+                    </span>
+                  </DetailItem>
+                  <DetailItem label="Matched pattern" wide>
+                    <span className="break-all font-mono text-xs">
+                      {item.matched_pattern || '—'}
+                    </span>
+                  </DetailItem>
+                  {item.page_id !== null && (
+                    <DetailItem label="Page" wide>
+                      {pageReference(data.pages, item.page_id)}
+                    </DetailItem>
+                  )}
+                  {item.request_id !== null && (
+                    <DetailItem label="Request" wide>
+                      <EvidenceRequestLink
+                        data={data}
+                        requestId={item.request_id}
+                        onSelectRequest={onSelectRequest}
+                      />
+                    </DetailItem>
+                  )}
+                  {item.page_id === null && item.request_id === null && (
+                    <DetailItem label="Reference" wide>
+                      No page or request reference was recorded for this item.
+                    </DetailItem>
+                  )}
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
+        {detection.evidence_total > shownCount && (
+          <p className="mt-2 text-xs text-slate-600">
+            Showing the first {shownCount} of {detection.evidence_total} evidence items; additional
+            items were capped at capture time.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function CategoryEvidenceView({
+  data,
+  ruleId,
+  onSelectRequest,
+}: {
+  data: ScanExportResponse;
+  ruleId: string;
+  onSelectRequest: (requestId: number) => void;
+}) {
+  const category = resolveCategoryEvidence(data, ruleId);
+  if (category === null) {
+    return (
+      <p className="text-sm text-slate-600">
+        No evidence was found for category rule {ruleId}.
+      </p>
+    );
+  }
+
+  const catalogVersion = data.intelligence.category_catalog_version || '—';
+
+  return (
+    <div className="space-y-5">
+      <section aria-labelledby="category-fields-heading">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id="category-fields-heading" className="text-sm font-semibold text-slate-900">
+            Category evidence
+          </h3>
+          <InterpretationBadge interpretation={category.interpretation} />
+        </div>
+        <p className="mt-2 break-words text-base font-semibold text-slate-900">
+          {categoryDisplayName(category.category)}
+        </p>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+          <DetailItem label="Rule ID">{category.rule_id || '—'}</DetailItem>
+          <DetailItem label="Rule version">{category.rule_version || '—'}</DetailItem>
+          <DetailItem label="Catalog version">{catalogVersion}</DetailItem>
+          <DetailItem label="Category key">{category.category || '—'}</DetailItem>
+          <DetailItem label="Confidence">
+            {confidenceLabel(category.confidence)}
+          </DetailItem>
+          <DetailItem label="Requests">{category.request_count}</DetailItem>
+          <DetailItem label="Description" wide>
+            {category.description || '—'}
+          </DetailItem>
+          <DetailItem label="Contacting pages" wide>
+            {category.page_ids.length === 0 ? (
+              'None recorded'
+            ) : (
+              <ul className="space-y-0.5">
+                {category.page_ids.map((pageId) => (
+                  <li key={pageId} className="break-words">
+                    {pageReference(data.pages, pageId)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DetailItem>
+        </dl>
+      </section>
+
+      <section aria-labelledby="category-domains-heading">
+        <h3 id="category-domains-heading" className="text-sm font-semibold text-slate-900">
+          Domain evidence ({category.domains.length})
+        </h3>
+        {category.domains.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-600">
+            No domain evidence is stored for this category.
+          </p>
+        ) : (
+          <ul className="mt-2 space-y-3">
+            {category.domains.map((domain) => (
+              <li
+                key={`${domain.hostname}-${domain.matched_domain}`}
+                className="rounded-md border border-slate-200 bg-slate-50 px-3 py-3"
+              >
+                <p className="break-all text-sm font-semibold text-slate-900">
+                  {domain.hostname}
+                </p>
+                <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <DetailItem label="Hostname">
+                    <span className="break-all">{domain.hostname || '—'}</span>
+                  </DetailItem>
+                  <DetailItem label="Registrable domain">
+                    <span className="break-all">{domain.registrable_domain || '—'}</span>
+                  </DetailItem>
+                  <DetailItem label="Matched domain" wide>
+                    <span className="break-all">{domain.matched_domain || '—'}</span>
+                  </DetailItem>
+                  <DetailItem label="Contacting pages" wide>
+                    {formatPageIds(domain.page_ids)}
+                    {domain.page_ids.length > 0 && (
+                      <ul className="mt-1 space-y-0.5">
+                        {domain.page_ids.map((pageId) => (
+                          <li key={pageId} className="break-words">
+                            {pageReference(data.pages, pageId)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </DetailItem>
+                  <DetailItem label="Request evidence" wide>
+                    {domain.request_ids.length === 0 ? (
+                      'None recorded'
+                    ) : (
+                      <ul className="mt-1 space-y-2">
+                        {domain.request_ids.map((requestId) => (
+                          <li key={requestId}>
+                            <EvidenceRequestLink
+                              data={data}
+                              requestId={requestId}
+                              onSelectRequest={onSelectRequest}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </DetailItem>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );
@@ -450,16 +744,31 @@ export function EvidenceDrawer({
 
           {exportData !== null && !showLoading && error === null && (
             <>
-              {selection.kind === 'request' ? (
+              {selection.kind === 'request' && (
                 <RequestEvidenceView
                   data={exportData}
                   requestId={selection.requestId}
                   onSelectEdge={onSelectEdge}
                 />
-              ) : (
+              )}
+              {selection.kind === 'edge' && (
                 <EdgeEvidenceView
                   data={exportData}
                   edgeId={selection.edgeId}
+                  onSelectRequest={onSelectRequest}
+                />
+              )}
+              {selection.kind === 'technology' && (
+                <TechnologyEvidenceView
+                  data={exportData}
+                  ruleId={selection.ruleId}
+                  onSelectRequest={onSelectRequest}
+                />
+              )}
+              {selection.kind === 'category' && (
+                <CategoryEvidenceView
+                  data={exportData}
+                  ruleId={selection.ruleId}
                   onSelectRequest={onSelectRequest}
                 />
               )}

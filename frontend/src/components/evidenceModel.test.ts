@@ -6,7 +6,13 @@ import type {
   ScanExportResponse,
   ScanPage,
 } from '../types/api';
-import { resolveEdgeEvidence, resolveRequestEvidence, selectionSummary } from './evidenceModel';
+import {
+  resolveCategoryEvidence,
+  resolveEdgeEvidence,
+  resolveRequestEvidence,
+  resolveTechnologyEvidence,
+  selectionSummary,
+} from './evidenceModel';
 
 function makePage(overrides: Partial<ScanPage> = {}): ScanPage {
   return {
@@ -118,6 +124,47 @@ const exportData: ScanExportResponse = {
     nodes: [pageNode, domainNode, resourceNode],
     edges: [linkEdge, requestEdge],
   },
+  intelligence: {
+    technology_catalog_versions: ['1.0.0'],
+    category_catalog_version: '1.0.0',
+    technologies: [
+      {
+        rule_id: 'tech-react',
+        rule_version: '1.0.0',
+        name: 'React',
+        category: 'JavaScript library',
+        description: 'JavaScript library.',
+        confidence: 'medium',
+        interpretation: 'inferred',
+        evidence_total: 1,
+        evidence: [
+          {
+            kind: 'html_marker',
+            page_id: 1,
+            request_id: null,
+            field: 'global:React',
+            observed_value: 'present',
+            matched_pattern: 'React',
+          },
+        ],
+      },
+    ],
+    api_patterns: [],
+    categories: [
+      {
+        category: 'analytics',
+        description: 'Analytics category.',
+        rule_id: 'category-analytics',
+        rule_version: '1.0.0',
+        confidence: 'medium',
+        interpretation: 'inferred',
+        domains: [],
+        page_ids: [1],
+        request_count: 0,
+      },
+    ],
+    unclassified: [],
+  },
 };
 
 describe('evidence model', () => {
@@ -207,8 +254,21 @@ describe('evidence model', () => {
     expect(resolveEdgeEvidence(missingReferences, 999)).toBeNull();
   });
 
-  it('summarizes request and edge selections', () => {
+  it('resolves technology and category evidence by rule ID', () => {
+    expect(resolveTechnologyEvidence(exportData, 'tech-react')?.name).toBe('React');
+    expect(resolveTechnologyEvidence(exportData, 'tech-missing')).toBeNull();
+    expect(resolveCategoryEvidence(exportData, 'category-analytics')?.category).toBe('analytics');
+    expect(resolveCategoryEvidence(exportData, 'category-missing')).toBeNull();
+  });
+
+  it('summarizes request, edge, technology, and category selections', () => {
     expect(selectionSummary({ kind: 'request', requestId: 12 })).toBe('Request #12');
     expect(selectionSummary({ kind: 'edge', edgeId: 14 })).toBe('Edge #14');
+    expect(selectionSummary({ kind: 'technology', ruleId: 'tech-react' })).toBe(
+      'Technology rule tech-react',
+    );
+    expect(selectionSummary({ kind: 'category', ruleId: 'category-analytics' })).toBe(
+      'Category rule category-analytics',
+    );
   });
 });

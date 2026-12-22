@@ -10,9 +10,11 @@ import type {
   ScanCreateResponse,
   ScanExportResponse,
   ScanGraphResponse,
+  ScanIntelligenceResponse,
   ScanPagesResponse,
   ScanRequestsResponse,
   ScanStatusResponse,
+  TechnologyDetection,
 } from './types/api';
 
 function makeConfig(overrides: Partial<ScanConfig> = {}): ScanConfig {
@@ -95,6 +97,22 @@ function makeRequests(overrides: Partial<ScanRequestsResponse> = {}): ScanReques
     limit: 25,
     offset: 0,
     items: [],
+    ...overrides,
+  };
+}
+
+function makeIntelligence(
+  overrides: Partial<ScanIntelligenceResponse> = {},
+): ScanIntelligenceResponse {
+  return {
+    scan_id: 'scan-1',
+    status: 'completed',
+    technology_catalog_versions: [],
+    category_catalog_version: '1.0.0',
+    technologies: [],
+    api_patterns: [],
+    categories: [],
+    unclassified: [],
     ...overrides,
   };
 }
@@ -265,6 +283,7 @@ describe('scan dashboard', () => {
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
       .mockImplementationOnce(() => firstPoll.promise)
       .mockImplementationOnce(() => secondPoll.promise)
+      .mockResolvedValueOnce(jsonResponse(makeIntelligence()))
       .mockResolvedValueOnce(jsonResponse(makeGraph()))
       .mockResolvedValueOnce(jsonResponse(makePages()))
       .mockResolvedValueOnce(jsonResponse(makeRequests()));
@@ -315,15 +334,21 @@ describe('scan dashboard', () => {
     expect(within(region).getByText('Scan completed.')).toBeInTheDocument();
     expect(within(region).queryByRole('button', { name: 'Cancel scan' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(6);
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1/intelligence');
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(
+      within(screen.getByRole('region', { name: 'Intelligence' })).getByText(
+        'No technology matches were inferred from the retained observations.',
+      ),
+    ).toBeInTheDocument();
     expect(
       within(screen.getByRole('region', { name: 'Graph' })).getByText(
         'No graph data is available for this scan.',
       ),
     ).toBeInTheDocument();
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
     expect(
       within(screen.getByRole('region', { name: 'Requests' })).getByText(
         'No requests were captured for this scan.',
@@ -333,7 +358,7 @@ describe('scan dashboard', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
   });
 
   it('opens the evidence drawer from a request row and loads scan export once', async () => {
@@ -413,10 +438,19 @@ describe('scan dashboard', () => {
           },
         ],
       },
+      intelligence: {
+        technology_catalog_versions: [],
+        category_catalog_version: '1.0.0',
+        technologies: [],
+        api_patterns: [],
+        categories: [],
+        unclassified: [],
+      },
     };
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
       .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'completed' })))
+      .mockResolvedValueOnce(jsonResponse(makeIntelligence()))
       .mockResolvedValueOnce(jsonResponse(makeGraph()))
       .mockResolvedValueOnce(jsonResponse(makePages({ total: 1, items: [page] })))
       .mockResolvedValueOnce(jsonResponse(makeRequests({ total: 1, items: [request] })))
@@ -428,7 +462,7 @@ describe('scan dashboard', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
     await flushAsync();
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
 
     fireEvent.click(
       screen.getByRole('button', { name: 'Open evidence for request #12' }),
@@ -440,8 +474,8 @@ describe('scan dashboard', () => {
     expect(
       within(dialog).getByText('Graph edges referencing this request (1)'),
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(6);
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/export');
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/export');
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close evidence drawer' }));
     expect(screen.queryByRole('dialog', { name: 'Evidence' })).not.toBeInTheDocument();
@@ -449,7 +483,106 @@ describe('scan dashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open evidence for request #12' }));
     await flushAsync();
     expect(screen.getByRole('dialog', { name: 'Evidence' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it('opens technology evidence from the intelligence panel and labels observations', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    const technology: TechnologyDetection = {
+      rule_id: 'tech-wordpress',
+      rule_version: '1.0.0',
+      name: 'WordPress',
+      category: 'cms',
+      description: 'Content management system.',
+      confidence: 'high',
+      interpretation: 'inferred',
+      evidence_total: 1,
+      evidence: [
+        {
+          kind: 'html_marker',
+          page_id: 1,
+          request_id: null,
+          field: 'meta_generator',
+          observed_value: 'WordPress 6.4',
+          matched_pattern: '^WordPress',
+        },
+      ],
+    };
+    const intelligence = {
+      technology_catalog_versions: ['1.0.0'],
+      category_catalog_version: '1.0.0',
+      technologies: [technology],
+      api_patterns: [],
+      categories: [],
+      unclassified: [],
+    };
+    const page = {
+      id: 1,
+      url: 'http://127.0.0.1:8001/',
+      norm_key: 'http://127.0.0.1:8001/',
+      title: 'Home — Fixture',
+      depth: 0,
+      status: 'visited' as const,
+      visited_at: null,
+      links_json: [],
+    };
+    const exportData: ScanExportResponse = {
+      scan: {
+        id: 'scan-1',
+        start_url: 'http://127.0.0.1:8001/',
+        status: 'completed',
+        started_at: null,
+        finished_at: null,
+        elapsed_ms: 100,
+        error: null,
+        cancel_requested: false,
+        warnings: [],
+      },
+      config: {},
+      environment: null,
+      limitations: '',
+      pages: [page],
+      requests: [],
+      domains: [],
+      graph: { nodes: [], edges: [] },
+      intelligence,
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'completed' })))
+      .mockResolvedValueOnce(
+        jsonResponse({ scan_id: 'scan-1', status: 'completed', ...intelligence }),
+      )
+      .mockResolvedValueOnce(jsonResponse(makeGraph()))
+      .mockResolvedValueOnce(jsonResponse(makePages({ total: 1, items: [page] })))
+      .mockResolvedValueOnce(jsonResponse(makeRequests()))
+      .mockResolvedValueOnce(jsonResponse(exportData));
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
     expect(fetchMock).toHaveBeenCalledTimes(6);
+
+    expect(within(screen.getByRole('region', { name: 'Graph' })).getByText('Observed')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Requests' })).getByText('Observed'),
+    ).toBeInTheDocument();
+    const intelligenceRegion = screen.getByRole('region', { name: 'Intelligence' });
+    expect(within(intelligenceRegion).getAllByText('Inferred').length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(within(intelligenceRegion).getByRole('button', { name: /WordPress/ }));
+    await flushAsync();
+    const dialog = screen.getByRole('dialog', { name: 'Evidence' });
+    expect(within(dialog).getByText('Technology evidence')).toBeInTheDocument();
+    expect(within(dialog).getByText('tech-wordpress')).toBeInTheDocument();
+    expect(within(dialog).getByText('WordPress 6.4')).toBeInTheDocument();
+    expect(within(dialog).getByText('^WordPress')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/export');
   });
 
   it('stops polling when the component unmounts', async () => {
@@ -540,6 +673,7 @@ describe('scan dashboard', () => {
       .mockResolvedValueOnce(
         jsonResponse(makeStatus({ status: 'cancelled', cancel_requested: true })),
       )
+      .mockResolvedValueOnce(jsonResponse(makeIntelligence({ status: 'cancelled' })))
       .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'cancelled' })))
       .mockResolvedValueOnce(jsonResponse(makePages()))
       .mockResolvedValueOnce(jsonResponse(makeRequests()));
@@ -578,16 +712,17 @@ describe('scan dashboard', () => {
       within(region).queryByRole('button', { name: 'Cancelling…' }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
     expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1');
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
-    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/intelligence');
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
+    expect(fetchMock.mock.calls[7]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
   });
 
   it('shows a failed gate scan, renders untrusted values as plain text, and stops polling', async () => {
@@ -616,6 +751,7 @@ describe('scan dashboard', () => {
           }),
         ),
       )
+      .mockResolvedValueOnce(jsonResponse(makeIntelligence({ status: 'failed' })))
       .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'failed' })))
       .mockResolvedValueOnce(jsonResponse(makePages()))
       .mockResolvedValueOnce(jsonResponse(makeRequests()));
@@ -640,8 +776,9 @@ describe('scan dashboard', () => {
     expect(region.querySelector('img, script, a')).toBeNull();
     expect(document.querySelector('img')).toBeNull();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/scans/scan-1/intelligence');
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
     expect(
       within(screen.getByRole('region', { name: 'Graph' })).getByText(
         'No graph data is available for this scan.',
@@ -651,6 +788,6 @@ describe('scan dashboard', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 });

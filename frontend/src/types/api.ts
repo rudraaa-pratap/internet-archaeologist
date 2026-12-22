@@ -216,6 +216,102 @@ export interface ExportScanMeta {
   warnings: string[];
 }
 
+/** Mirror of backend TechnologyEvidenceOut. */
+export interface TechnologyEvidence {
+  kind: string;
+  page_id: number | null;
+  request_id: number | null;
+  field: string | null;
+  observed_value: string;
+  matched_pattern: string;
+}
+
+/** Mirror of backend TechnologyDetectionOut. */
+export interface TechnologyDetection {
+  rule_id: string;
+  rule_version: string;
+  name: string;
+  category: string;
+  description: string;
+  confidence: string;
+  interpretation: string;
+  evidence_total: number;
+  evidence: TechnologyEvidence[];
+}
+
+/** Mirror of backend ApiStatusCountOut. */
+export interface ApiStatusCount {
+  status_code: number | null;
+  count: number;
+}
+
+/** Mirror of backend ApiPatternClusterOut. */
+export interface ApiPatternCluster {
+  host: string;
+  path_pattern: string;
+  interpretation: string;
+  request_count: number;
+  request_ids: number[];
+  methods: string[];
+  page_ids: number[];
+  status_counts: ApiStatusCount[];
+  content_types: string[];
+  sample_urls: string[];
+  unique_url_count: number;
+  duration_ms_count: number;
+  duration_ms_total: number | null;
+  duration_ms_min: number | null;
+  duration_ms_max: number | null;
+}
+
+/** Mirror of backend CategoryDomainEvidenceOut. */
+export interface CategoryDomainEvidence {
+  hostname: string;
+  registrable_domain: string;
+  matched_domain: string;
+  page_ids: number[];
+  request_ids: number[];
+}
+
+/** Mirror of backend ThirdPartyCategoryOut. */
+export interface ThirdPartyCategory {
+  category: string;
+  description: string;
+  rule_id: string;
+  rule_version: string;
+  confidence: string;
+  interpretation: string;
+  domains: CategoryDomainEvidence[];
+  page_ids: number[];
+  request_count: number;
+}
+
+/** Mirror of backend UnclassifiedThirdPartyDomainOut. */
+export interface UnclassifiedThirdPartyDomain {
+  hostname: string;
+  registrable_domain: string;
+  page_ids: number[];
+  request_ids: number[];
+  interpretation: string;
+  note: string;
+}
+
+/** Mirror of backend ExportIntelligenceOut. */
+export interface ExportIntelligence {
+  technology_catalog_versions: string[];
+  category_catalog_version: string;
+  technologies: TechnologyDetection[];
+  api_patterns: ApiPatternCluster[];
+  categories: ThirdPartyCategory[];
+  unclassified: UnclassifiedThirdPartyDomain[];
+}
+
+/** Mirror of backend ScanIntelligenceResponse (`GET /api/scans/{scan_id}/intelligence`). */
+export interface ScanIntelligenceResponse extends ExportIntelligence {
+  scan_id: string;
+  status: ScanStatus;
+}
+
 /** Mirror of backend ScanExportResponse (`GET /api/scans/{scan_id}/export`). */
 export interface ScanExportResponse {
   scan: ExportScanMeta;
@@ -226,4 +322,5 @@ export interface ScanExportResponse {
   requests: CapturedRequest[];
   domains: ExportDomain[];
   graph: ExportGraph;
+  intelligence: ExportIntelligence;
 }

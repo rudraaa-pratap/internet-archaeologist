@@ -3,6 +3,7 @@ import { toApiError, type ApiError } from '../api/errors';
 import { getScanGraph, type GraphQuery } from '../api/graph';
 import { isAbortError } from '../api/guards';
 import { ErrorNotice } from '../components/ErrorNotice';
+import { InterpretationBadge } from '../components/InterpretationBadge';
 import { isTerminalStatus } from '../components/polling';
 import type {
   GraphNode,
@@ -251,11 +252,14 @@ export function GraphView({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="graph-heading" className="text-lg font-semibold text-slate-900">
-            Graph
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="graph-heading" className="text-lg font-semibold text-slate-900">
+              Graph
+            </h2>
+            <InterpretationBadge interpretation="observed" />
+          </div>
           <p className="mt-1 text-xs text-slate-500">
-            Observed-only view of pages, domains, and resources.
+            Observed view of pages, domains, and resources.
           </p>
         </div>
         {loadedGraph !== null && (

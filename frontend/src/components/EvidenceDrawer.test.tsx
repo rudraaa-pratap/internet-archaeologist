@@ -6,6 +6,8 @@ import type {
   GraphNode,
   ScanExportResponse,
   ScanPage,
+  TechnologyDetection,
+  ThirdPartyCategory,
 } from '../types/api';
 import { EvidenceDrawer } from './EvidenceDrawer';
 
@@ -94,6 +96,55 @@ const requestEdge = makeEdge({
   metadata: { count: 3 },
 });
 
+const technologyDetection: TechnologyDetection = {
+  rule_id: 'tech-wordpress',
+  rule_version: '1.0.0',
+  name: 'WordPress',
+  category: 'cms',
+  description: 'Content management system.',
+  confidence: 'high',
+  interpretation: 'inferred',
+  evidence_total: 2,
+  evidence: [
+    {
+      kind: 'html_marker',
+      page_id: 1,
+      request_id: null,
+      field: 'meta_generator',
+      observed_value: 'WordPress 6.4',
+      matched_pattern: '^WordPress(?:\\s|$)',
+    },
+    {
+      kind: 'script_url',
+      page_id: null,
+      request_id: 12,
+      field: null,
+      observed_value: '/wp-content/app.js',
+      matched_pattern: '/wp-content/',
+    },
+  ],
+};
+
+const analyticsCategory: ThirdPartyCategory = {
+  category: 'analytics',
+  description: 'Observed contact with an analytics service.',
+  rule_id: 'category-analytics',
+  rule_version: '1.0.0',
+  confidence: 'medium',
+  interpretation: 'inferred',
+  domains: [
+    {
+      hostname: 'www.google-analytics.com',
+      registrable_domain: 'google-analytics.com',
+      matched_domain: 'google-analytics.com',
+      page_ids: [1],
+      request_ids: [12],
+    },
+  ],
+  page_ids: [1],
+  request_count: 1,
+};
+
 const exportData: ScanExportResponse = {
   scan: {
     id: 'scan-1',
@@ -115,6 +166,14 @@ const exportData: ScanExportResponse = {
   graph: {
     nodes: [pageNode, resourceNode],
     edges: [linkEdge, requestEdge],
+  },
+  intelligence: {
+    technology_catalog_versions: ['1.0.0'],
+    category_catalog_version: '1.0.0',
+    technologies: [technologyDetection],
+    api_patterns: [],
+    categories: [analyticsCategory],
+    unclassified: [],
   },
 };
 
@@ -446,6 +505,185 @@ describe('EvidenceDrawer', () => {
     expect(screen.queryByRole('dialog', { name: 'Evidence' })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     trigger.remove();
+  });
+
+  it('shows technology evidence with rule details and request navigation', async () => {
+    const onSelectRequest = vi.fn<(requestId: number) => void>();
+    stubFetch();
+    render(
+      <EvidenceDrawer
+        scanId="scan-1"
+        selection={{ kind: 'technology', ruleId: 'tech-wordpress' }}
+        onClose={vi.fn()}
+        onSelectRequest={onSelectRequest}
+        onSelectEdge={vi.fn()}
+      />,
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Evidence' });
+    await waitFor(() =>
+      expect(within(dialog).getByText('Technology evidence')).toBeInTheDocument(),
+    );
+    expect(within(dialog).getByText('Technology rule tech-wordpress')).toBeInTheDocument();
+    expect(within(dialog).getByText('Inferred')).toBeInTheDocument();
+    expect(within(dialog).getByText('WordPress')).toBeInTheDocument();
+    expect(within(dialog).getByText('tech-wordpress')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('1.0.0').length).toBeGreaterThanOrEqual(2);
+    expect(within(dialog).getByText('High')).toBeInTheDocument();
+    expect(within(dialog).getByText('2 of 2')).toBeInTheDocument();
+    expect(within(dialog).getByText('Exact evidence (2)')).toBeInTheDocument();
+    expect(within(dialog).getByText(/HTML marker · field meta_generator/)).toBeInTheDocument();
+    expect(within(dialog).getByText('WordPress 6.4')).toBeInTheDocument();
+    expect(within(dialog).getByText('^WordPress(?:\\s|$)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Page #1 · Home — Fixture')).toBeInTheDocument();
+    expect(within(dialog).getByText('/wp-content/app.js')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        'Request #12 · GET http://127.0.0.1:8001/static/app.js',
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'View evidence for request 12' }),
+    );
+    expect(onSelectRequest).toHaveBeenCalledWith(12);
+  });
+
+  it('shows category evidence with contacting pages, domains, and request navigation', async () => {
+    const onSelectRequest = vi.fn<(requestId: number) => void>();
+    stubFetch();
+    render(
+      <EvidenceDrawer
+        scanId="scan-1"
+        selection={{ kind: 'category', ruleId: 'category-analytics' }}
+        onClose={vi.fn()}
+        onSelectRequest={onSelectRequest}
+        onSelectEdge={vi.fn()}
+      />,
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Evidence' });
+    await waitFor(() => expect(within(dialog).getByText('Category evidence')).toBeInTheDocument());
+    expect(within(dialog).getByText('Category rule category-analytics')).toBeInTheDocument();
+    expect(within(dialog).getByText('Inferred')).toBeInTheDocument();
+    expect(within(dialog).getByText('Analytics')).toBeInTheDocument();
+    expect(within(dialog).getByText('category-analytics')).toBeInTheDocument();
+    expect(within(dialog).getByText('Medium')).toBeInTheDocument();
+    expect(within(dialog).getByText('Observed contact with an analytics service.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Domain evidence (1)')).toBeInTheDocument();
+    expect(
+      within(dialog).getAllByText('www.google-analytics.com').length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getAllByText('google-analytics.com').length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getAllByText('Page #1 · Home — Fixture').length).toBeGreaterThanOrEqual(1);
+    expect(
+      within(dialog).getByText(
+        'Request #12 · GET http://127.0.0.1:8001/static/app.js',
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'View evidence for request 12' }),
+    );
+    expect(onSelectRequest).toHaveBeenCalledWith(12);
+  });
+
+  it('shows a not-found message for unknown technology and category rules', async () => {
+    stubFetch();
+    const { rerender } = render(
+      <EvidenceDrawer
+        scanId="scan-1"
+        selection={{ kind: 'technology', ruleId: 'tech-does-not-exist' }}
+        onClose={vi.fn()}
+        onSelectRequest={vi.fn()}
+        onSelectEdge={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Evidence' });
+    expect(
+      await within(dialog).findByText(
+        'No evidence was found for technology rule tech-does-not-exist.',
+      ),
+    ).toBeInTheDocument();
+
+    rerender(
+      <EvidenceDrawer
+        scanId="scan-1"
+        selection={{ kind: 'category', ruleId: 'category-does-not-exist' }}
+        onClose={vi.fn()}
+        onSelectRequest={vi.fn()}
+        onSelectEdge={vi.fn()}
+      />,
+    );
+    expect(
+      await within(dialog).findByText(
+        'No evidence was found for category rule category-does-not-exist.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('renders untrusted intelligence evidence as plain text only', async () => {
+    const maliciousName = '<img src=x onerror="window.__xss = 1">Tech';
+    const maliciousCategory = '<script>window.__xss = 2</script>';
+    const maliciousObserved = '<svg onload="window.__xss = 3">value';
+    const maliciousPattern = '<iframe src="javascript:window.__xss=4">pattern';
+    const maliciousDetection: TechnologyDetection = {
+      ...technologyDetection,
+      name: maliciousName,
+      description: maliciousCategory,
+      evidence_total: 1,
+      evidence: [
+        {
+          kind: '<b>html_marker</b>',
+          page_id: null,
+          request_id: null,
+          field: '<i>field</i>',
+          observed_value: maliciousObserved,
+          matched_pattern: maliciousPattern,
+        },
+      ],
+    };
+    const maliciousCategoryDetection: ThirdPartyCategory = {
+      ...analyticsCategory,
+      category: '<iframe>category</iframe>',
+      description: maliciousCategory,
+      domains: [
+        {
+          hostname: maliciousName,
+          registrable_domain: maliciousCategory,
+          matched_domain: maliciousObserved,
+          page_ids: [1],
+          request_ids: [12],
+        },
+      ],
+    };
+    const maliciousExport: ScanExportResponse = {
+      ...exportData,
+      intelligence: {
+        ...exportData.intelligence,
+        technologies: [maliciousDetection],
+        categories: [maliciousCategoryDetection],
+      },
+    };
+    stubFetch(() => jsonResponse(maliciousExport));
+    const { container } = render(
+      <EvidenceDrawer
+        scanId="scan-1"
+        selection={{ kind: 'technology', ruleId: 'tech-wordpress' }}
+        onClose={vi.fn()}
+        onSelectRequest={vi.fn()}
+        onSelectEdge={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Evidence' });
+    await within(dialog).findByText('Technology evidence');
+    expect(within(dialog).getAllByText(maliciousName).length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getByText(maliciousCategory)).toBeInTheDocument();
+    expect(within(dialog).getByText(maliciousObserved)).toBeInTheDocument();
+    expect(within(dialog).getByText(maliciousPattern)).toBeInTheDocument();
+    expect(container.querySelector('a, img, script, svg, iframe')).toBeNull();
+    expect(dialog.querySelector('[title]')).toBeNull();
+    expect(document.querySelector('img, script, svg, iframe')).toBeNull();
   });
 
   it('renders untrusted request and edge values as plain text only', async () => {

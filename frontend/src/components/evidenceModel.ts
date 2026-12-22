@@ -4,11 +4,15 @@ import type {
   GraphNode,
   ScanExportResponse,
   ScanPage,
+  TechnologyDetection,
+  ThirdPartyCategory,
 } from '../types/api';
 
 export type EvidenceSelection =
   | { kind: 'request'; requestId: number }
-  | { kind: 'edge'; edgeId: number };
+  | { kind: 'edge'; edgeId: number }
+  | { kind: 'technology'; ruleId: string }
+  | { kind: 'category'; ruleId: string };
 
 export interface EvidenceEdgeReference {
   edge: GraphEdge;
@@ -83,8 +87,29 @@ export function resolveEdgeEvidence(
   };
 }
 
+export function resolveTechnologyEvidence(
+  data: ScanExportResponse,
+  ruleId: string,
+): TechnologyDetection | null {
+  return data.intelligence.technologies.find((item) => item.rule_id === ruleId) ?? null;
+}
+
+export function resolveCategoryEvidence(
+  data: ScanExportResponse,
+  ruleId: string,
+): ThirdPartyCategory | null {
+  return data.intelligence.categories.find((item) => item.rule_id === ruleId) ?? null;
+}
+
 export function selectionSummary(selection: EvidenceSelection): string {
-  return selection.kind === 'request'
-    ? `Request #${selection.requestId}`
-    : `Edge #${selection.edgeId}`;
+  switch (selection.kind) {
+    case 'request':
+      return `Request #${selection.requestId}`;
+    case 'edge':
+      return `Edge #${selection.edgeId}`;
+    case 'technology':
+      return `Technology rule ${selection.ruleId}`;
+    case 'category':
+      return `Category rule ${selection.ruleId}`;
+  }
 }
