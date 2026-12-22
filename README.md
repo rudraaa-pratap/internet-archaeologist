@@ -2,7 +2,9 @@
 
 An evidence-backed website investigation tool that launches an isolated headless browser, runs a bounded same-origin crawl, captures observed network requests, and builds an interactive page–domain–resource graph.
 
-> **Scope note:** This project is currently being built phase-by-phase (Phases 0–6 of `guide.pdf`).
+> **Scope note:** This project implements the MVP (Phases 0–6 of `guide.pdf`). See `RELEASE_NOTES.md` for release status, verification results, and remaining clean-machine Docker checks.
+>
+> **MVP release status:** Local fixture verification passes. Docker build/run and the clean-machine checklist still need to be executed on a Docker host; public-target scanning remains off by default and blocked until that checklist passes. See `RELEASE_NOTES.md`.
 
 ---
 
@@ -366,3 +368,11 @@ docker compose up -d --build
 ```
 
 Scan only sites you own or have explicit permission to inspect (for example, your own site or the IANA documentation domain `https://example.com/`). Keep the port bound to `127.0.0.1`; the MVP has no authentication. For anything beyond local single-user use, also add host/network-level egress allowlists and access controls in front of the container. The app logs a loud startup warning and adds `"public targets enabled"` to every scan when this opt-in is active.
+
+## Phase 6d: MVP Release Finalization
+
+- **Release notes:** `RELEASE_NOTES.md` records the `v0.6-mvp` scope, verification results, known limitations, remaining clean-machine Docker checks, and next steps.
+- **Local release verification:** with the fixture server and backend serving the built frontend from `FRONTEND_DIST_DIR`, a real Chromium fixture scan completed with 5 pages, 27 requests, 7 overview nodes, 35 overview edges, and 13 expanded `127.0.0.1` nodes; export environment/limitations and scan deletion were verified.
+- **Release tag:** `v0.6-mvp` is the MVP release tag once final approval is given.
+- **Remaining release blocker:** the Docker clean-machine checklist above must still be run on a Docker host before public-target scanning is enabled; public scanning remains off by default.
+- **What to change next:** see `RELEASE_NOTES.md` (clean-machine Docker/public verification, host controls if exposing beyond localhost, then post-MVP phases).

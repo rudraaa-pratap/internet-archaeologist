@@ -110,6 +110,7 @@ internet-archaeologist/
   Dockerfile
   docker-compose.yml
   README.md
+  RELEASE_NOTES.md
 ```
 
 ---
@@ -341,6 +342,13 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 - **Container Chromium mode:** `SCANNER_CHROMIUM_CONTAINER_MODE=true` adds `--no-sandbox` and `--disable-dev-shm-usage` to `BrowserSession` launch args (still non-root, isolated by container + firewall).
 - **Tests (`backend/tests/test_hardening_6c.py`):** firewall CIDR/rule coverage (IPv4/IPv6 private, metadata, multicast, transition ranges), rule installation + fail-closed behavior via injected runner, entrypoint refusal to disable firewall with public targets, container-only Chromium flags, Dockerfile/Compose/entrypoint hardening contract, and built-frontend serving without masking API 404s.
 - **Verification limitation:** the development environment had no Docker or Podman installed, so `docker build`/`docker compose up`, in-container fixture/public scans, and clean-machine verification were **not executed**. README contains the required clean-machine verification checklist; public use remains unverified/release-blocked until that checklist passes on a Docker host.
+
+### Phase 6d MVP release finalization
+
+- **Release notes:** `RELEASE_NOTES.md` documents `v0.6-mvp` scope, verification, known limitations, remaining clean-machine Docker verification, and next steps.
+- **Local end-to-end verification:** real fixture server + backend serving `frontend/dist` via `FRONTEND_DIST_DIR` + real Chromium completed a fixture scan with 5 pages, 27 requests, 7 overview nodes, 35 overview edges, and 13 expanded `127.0.0.1` nodes; export environment (`browser_version`) and limitations present; delete verified; dashboard root served.
+- **Suite results recorded:** backend **291 passed**, frontend **93 passed** (9 files), `npm run build` passed, secrets scan OK, Compose YAML parse ok, `git diff --check` clean.
+- **Release tag:** `v0.6-mvp` pending final approval. Public scanning remains off by default and blocked on the Phase 6c clean-machine Docker checklist, which could not be run in this environment (no Docker/Podman).
 
 ### Phase 6a safety guarantees
 
