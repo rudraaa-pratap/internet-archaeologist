@@ -89,7 +89,18 @@ def test_sqlite_schema_tables_indexes_and_edge_constraint(tmp_path: Path) -> Non
     inspector = inspect(engine)
 
     tables = set(inspector.get_table_names())
-    assert tables == {"scans", "pages", "requests", "domains", "nodes", "edges"}
+    assert tables == {
+        "scans",
+        "pages",
+        "requests",
+        "domains",
+        "nodes",
+        "edges",
+        "technology_detections",
+    }
+
+    tech_indexes = {idx["name"] for idx in inspector.get_indexes("technology_detections")}
+    assert "uq_technology_detections_scan_rule" in tech_indexes
 
     req_indexes = {idx["name"] for idx in inspector.get_indexes("requests")}
     assert {"ix_requests_scan_page", "ix_requests_scan_resource_type", "ix_requests_scan_status_code"} <= req_indexes

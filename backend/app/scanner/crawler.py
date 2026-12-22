@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.analysis.domains import domain_build_warnings
 from app.analysis.graph_builder import graph_build_warnings
+from app.analysis.intelligence.builder import intelligence_build_warnings
 from app.analysis.normalize import in_scope, normalize, redact_url
 from app.config import (
     DEFAULT_MAX_DEPTH,
@@ -50,6 +51,7 @@ from app.models import Page, Scan
 from app.scanner import url_policy
 from app.scanner.browser import BrowserSession, build_environment_metadata
 from app.scanner.collectors import PageRequestCollector
+from app.scanner.safe_observations import sanitize_dom_markers
 
 
 @dataclass(frozen=True)
@@ -91,10 +93,12 @@ def _upsert_page(
     title: str | None = None,
     visited_at: datetime | None = None,
     links_json: list[str] | None = None,
+    dom_markers: dict[str, str] | None = None,
 ) -> Page:
     """Create or update a Page row using only redacted URLs and normalized keys."""
     safe_stored_url = redact_url(real_url)
     safe_links = [redact_url(link) for link in (links_json or [])]
+    safe_markers = sanitize_dom_markers(dom_markers or {})
 
     existing = pages_by_key.get(norm_key)
     if existing is None:
@@ -111,6 +115,7 @@ def _upsert_page(
         existing.title = title
         existing.visited_at = visited_at
         existing.links_json = safe_links
+        existing.dom_markers_json = safe_markers
         return existing
 
     page = Page(
@@ -122,6 +127,7 @@ def _upsert_page(
         status=status,
         visited_at=visited_at,
         links_json=safe_links,
+        dom_markers_json=safe_markers,
     )
     db.add(page)
     pages_by_key[norm_key] = page
@@ -525,6 +531,11 @@ async def crawl(
                     depth=depth,
                     status=pages_by_key[norm_key].status if norm_key in pages_by_key else "queued",
                     links_json=pages_by_key[norm_key].links_json if norm_key in pages_by_key else [],
+                    dom_markers=(
+                        pages_by_key[norm_key].dom_markers_json
+                        if norm_key in pages_by_key
+                        else None
+                    ),
                 )
                 if current_page.id is None:
                     db.flush()
@@ -664,6 +675,7 @@ async def crawl(
                         status="skipped",
                         title=visit_result.title,
                         links_json=list(visit_result.links),
+                        dom_markers=dict(visit_result.dom_markers),
                     )
                     skipped_count += 1
                     db.commit()
@@ -680,6 +692,7 @@ async def crawl(
                         status="skipped",
                         title=visit_result.title,
                         links_json=list(visit_result.links),
+                        dom_markers=dict(visit_result.dom_markers),
                     )
                     skipped_count += 1
                     db.commit()
@@ -708,6 +721,7 @@ async def crawl(
                     title=visit_result.title,
                     visited_at=datetime.now(timezone.utc),
                     links_json=list(visit_result.links),
+                    dom_markers=dict(visit_result.dom_markers),
                 )
                 visited_count += 1
 
@@ -768,6 +782,11 @@ async def crawl(
         # Build the derived graph AFTER domains and BEFORE the final status is
         # committed; graph failures/timeouts become warnings and never raise.
         for warning in await graph_build_warnings(db.get_bind(), scan.id):
+            _append_warning(scan, warning)
+
+        # Build derived intelligence AFTER graph and BEFORE the final status is
+        # committed; failures/timeouts become warnings and never raise.
+        for warning in await intelligence_build_warnings(db.get_bind(), scan.id):
             _append_warning(scan, warning)
 
         scan.finished_at = datetime.now(timezone.utc)

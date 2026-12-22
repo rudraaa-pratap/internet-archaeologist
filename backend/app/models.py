@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM models for the 6 MVP tables."""
+"""SQLAlchemy ORM models for the core tables and derived intelligence tables."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -44,6 +45,9 @@ class Scan(Base):
     domains: Mapped[list["Domain"]] = relationship(back_populates="scan", cascade="all, delete-orphan")
     nodes: Mapped[list["Node"]] = relationship(back_populates="scan", cascade="all, delete-orphan")
     edges: Mapped[list["Edge"]] = relationship(back_populates="scan", cascade="all, delete-orphan")
+    technology_detections: Mapped[list["TechnologyDetectionRecord"]] = relationship(
+        back_populates="scan", cascade="all, delete-orphan"
+    )
 
 
 class Page(Base):
@@ -61,6 +65,9 @@ class Page(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
     visited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     links_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    dom_markers_json: Mapped[dict[str, str]] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'")
+    )
 
     scan: Mapped["Scan"] = relationship(back_populates="pages")
     requests: Mapped[list["RequestRecord"]] = relationship(back_populates="page", cascade="all, delete-orphan")
@@ -89,6 +96,9 @@ class RequestRecord(Base):
     blocked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     redirected_from_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("requests.id", ondelete="SET NULL"), nullable=True
+    )
+    safe_headers_json: Mapped[dict[str, list[str]]] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'")
     )
 
     scan: Mapped["Scan"] = relationship(back_populates="requests")
@@ -153,3 +163,28 @@ class Edge(Base):
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
     scan: Mapped["Scan"] = relationship(back_populates="edges")
+
+
+class TechnologyDetectionRecord(Base):
+    __tablename__ = "technology_detections"
+    __table_args__ = (
+        Index("uq_technology_detections_scan_rule", "scan_id", "rule_id", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    scan_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("scans.id", ondelete="CASCADE"), nullable=False
+    )
+    rule_id: Mapped[str] = mapped_column(Text, nullable=False)
+    rule_version: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    confidence: Mapped[str] = mapped_column(String(16), nullable=False)
+    interpretation: Mapped[str] = mapped_column(String(16), nullable=False)
+    evidence_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    evidence_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    scan: Mapped["Scan"] = relationship(back_populates="technology_detections")

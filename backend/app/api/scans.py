@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.analysis.domains import domain_build_warnings
 from app.analysis.graph_builder import graph_build_warnings
+from app.analysis.intelligence.builder import intelligence_build_warnings
 from app.config import (
     MAX_CONCURRENT_SCANS,
     PUBLIC_TARGETS_SCAN_WARNING,
@@ -21,7 +22,15 @@ from app.config import (
     is_public_targets_enabled,
 )
 from app.db import SessionLocal, get_db
-from app.models import Domain, Edge, Node, Page, RequestRecord, Scan
+from app.models import (
+    Domain,
+    Edge,
+    Node,
+    Page,
+    RequestRecord,
+    Scan,
+    TechnologyDetectionRecord,
+)
 from app.scanner.browser import build_environment_metadata, is_fixture_url_allowed
 from app.scanner.crawler import CrawlResult, crawl
 from app.scanner.url_policy import validate_public_target_url, validate_target_url
@@ -138,6 +147,11 @@ def _delete_scan_rows(db: Session, scan_id: str) -> None:
     """Delete a scan and all child rows in foreign-key-safe order."""
     db.execute(delete(Edge).where(Edge.scan_id == scan_id))
     db.execute(delete(Node).where(Node.scan_id == scan_id))
+    db.execute(
+        delete(TechnologyDetectionRecord).where(
+            TechnologyDetectionRecord.scan_id == scan_id
+        )
+    )
     db.execute(delete(RequestRecord).where(RequestRecord.scan_id == scan_id))
     db.execute(delete(Page).where(Page.scan_id == scan_id))
     db.execute(delete(Domain).where(Domain.scan_id == scan_id))
@@ -187,9 +201,10 @@ def recover_interrupted_scans(app: FastAPI) -> int:
 
 
 async def _build_derived_before_finalize(db: Session, scan: Scan) -> None:
-    """Run bounded domain + graph builds and attach warnings to ``scan`` (never raises)."""
+    """Run bounded domain, graph, and intelligence builds and attach warnings (never raises)."""
     warnings = list(await domain_build_warnings(db.get_bind(), scan.id))
     warnings.extend(await graph_build_warnings(db.get_bind(), scan.id))
+    warnings.extend(await intelligence_build_warnings(db.get_bind(), scan.id))
     if warnings:
         existing = list(scan.warnings_json or [])
         existing.extend(warnings)
@@ -277,7 +292,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                     await _build_derived_before_finalize(err_db, scan)
                 except asyncio.CancelledError:
                     scan.warnings_json = list(scan.warnings_json or []) + [
-                        "Domain/graph build was interrupted by task cancellation."
+                        "Domain/graph/intelligence build was interrupted by task cancellation."
                     ]
                 scan.finished_at = datetime.now(timezone.utc)
                 err_db.commit()

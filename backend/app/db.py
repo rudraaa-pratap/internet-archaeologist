@@ -44,9 +44,9 @@ def init_db(target_engine: Engine | None = None) -> None:
     """Create all database tables/indexes and upgrade pre-existing tables in place."""
     target = target_engine or engine
     Base.metadata.create_all(bind=target)
-    # create_all does not add new indexes to tables that already exist (e.g. an
-    # older backend/data/archaeologist.db), so explicitly ensure the domains
-    # uniqueness index exists without deleting or recreating the table.
+    # create_all does not add new indexes or columns to tables that already exist
+    # (e.g. an older backend/data/archaeologist.db), so explicitly ensure the newer
+    # schema objects exist without deleting or recreating tables.
     with target.begin() as conn:
         conn.execute(
             text(
@@ -54,6 +54,20 @@ def init_db(target_engine: Engine | None = None) -> None:
                 "ON domains (scan_id, hostname)"
             )
         )
+        for table_name, column_name in (
+            ("pages", "dom_markers_json"),
+            ("requests", "safe_headers_json"),
+        ):
+            existing_columns = {
+                row[1] for row in conn.execute(text(f'PRAGMA table_info("{table_name}")'))
+            }
+            if column_name not in existing_columns:
+                conn.execute(
+                    text(
+                        f'ALTER TABLE "{table_name}" ADD COLUMN {column_name} '
+                        "JSON NOT NULL DEFAULT '{}'"
+                    )
+                )
 
 
 def get_db() -> Generator[Session, None, None]:

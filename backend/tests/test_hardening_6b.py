@@ -20,7 +20,15 @@ from app.api.scans import purge_expired_scans
 from app.config import PER_HOST_DELAY_S, RETENTION_DAYS, SCANNER_USER_AGENT
 from app.db import create_db_engine, get_db, init_db
 from app.main import create_app
-from app.models import Domain, Edge, Node, Page, RequestRecord, Scan
+from app.models import (
+    Domain,
+    Edge,
+    Node,
+    Page,
+    RequestRecord,
+    Scan,
+    TechnologyDetectionRecord,
+)
 from app.scanner.crawler import crawl
 from tests.conftest import start_uvicorn_in_thread, stop_uvicorn_in_thread
 
@@ -326,7 +334,19 @@ def _seed_scan_with_children(db: Session, *, status: str = "completed") -> str:
         evidence_page_id=None,
         metadata_json={"count": 1},
     )
-    db.add(edge)
+    detection = TechnologyDetectionRecord(
+        scan_id=scan.id,
+        rule_id="tech-test",
+        rule_version="test-1",
+        name="Test Tech",
+        category="Testing",
+        description="",
+        confidence="high",
+        interpretation="inferred",
+        evidence_json=[],
+        evidence_total=0,
+    )
+    db.add_all([edge, detection])
     db.commit()
     return scan.id
 
@@ -384,7 +404,14 @@ def test_delete_scan_endpoint_rules_and_cascade(
     assert requests.delete(f"{base_url}/api/scans/{delete_id}", timeout=2.0).status_code == 404
 
     with SessionLocal() as db:
-        for model in (Page, RequestRecord, Domain, Node, Edge):
+        for model in (
+            Page,
+            RequestRecord,
+            Domain,
+            Node,
+            Edge,
+            TechnologyDetectionRecord,
+        ):
             remaining = db.scalars(select(model).where(model.scan_id == delete_id)).all()
             assert remaining == [], f"{model.__name__} rows remained after delete"
         kept = db.get(Scan, keep_id)
@@ -456,6 +483,20 @@ def test_retention_purges_only_expired_scans_and_all_child_rows(
                 metadata_json={"count": 1},
             )
         )
+        db.add(
+            TechnologyDetectionRecord(
+                scan_id=old_completed.id,
+                rule_id="tech-old",
+                rule_version="test-1",
+                name="Old Tech",
+                category="Testing",
+                description="",
+                confidence="high",
+                interpretation="inferred",
+                evidence_json=[],
+                evidence_total=0,
+            )
+        )
         old_failed = Scan(
             start_url="http://127.0.0.1:8001/old-failed",
             status="failed",
@@ -487,7 +528,14 @@ def test_retention_purges_only_expired_scans_and_all_child_rows(
         assert db.get(Scan, old_id) is None
         assert db.get(Scan, old_failed_id) is None
         assert db.get(Scan, recent_id) is not None
-        for model in (Page, RequestRecord, Domain, Node, Edge):
+        for model in (
+            Page,
+            RequestRecord,
+            Domain,
+            Node,
+            Edge,
+            TechnologyDetectionRecord,
+        ):
             assert db.scalars(select(model).where(model.scan_id == old_id)).all() == []
 
 

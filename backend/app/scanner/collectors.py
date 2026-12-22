@@ -6,10 +6,13 @@ Design invariants:
 - Events are keyed by Playwright ``Request`` object identity (``id(req)`` while holding
   a strong reference to ``req``), never by URL, so duplicate/concurrent URLs and
   multi-hop redirect chains never collide or merge.
-- No cookies, ``Authorization`` headers, general request/response headers, form bodies,
-  or response bodies are ever read or stored. The single exception is reading
-  ``resp.headers.get("x-proxy-block-reason")`` on proxy error status codes to correlate
-  proxy refusals against ``EgressProxy.decisions``.
+- No cookies, ``Authorization`` headers, arbitrary request/response headers, form
+  bodies, or response bodies are ever stored. On proxy error status codes,
+  ``x-proxy-block-reason`` is read to correlate proxy refusals against
+  ``EgressProxy.decisions``. Genuine response headers are filtered in memory through
+  the small ``safe_observations.SAFE_RESPONSE_HEADER_NAMES`` allowlist before storage;
+  all other response headers (including ``Set-Cookie``, ``Cookie``, and
+  ``Authorization``) are dropped.
 - Blocked requests (proxy refusals, ``CONNECT`` tunnel refusals, and route-guard aborts)
   always store ``status_code=None``, ``blocked=True``, ``failed=False``, and only a fixed
   block reason code in ``failure_text``.
@@ -23,7 +26,8 @@ Design invariants:
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import ipaddress
 import logging
@@ -44,6 +48,7 @@ from app.config import (
 )
 from app.models import RequestRecord
 from app.scanner.egress_proxy import BlockReason, EgressProxy, ProxyDecision
+from app.scanner.safe_observations import extract_safe_response_headers
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +140,7 @@ class _CapturedRequest:
     size_attempted: bool = False
     db_id: int | None = None
     flushed: bool = False
+    safe_headers: dict[str, list[str]] = field(default_factory=dict)
 
     def is_ready_for_mid_batch(self) -> bool:
         """Return True once the request has reached a terminal state and is not yet flushed."""
@@ -155,6 +161,7 @@ class _CapturedRequest:
             "failure_text": self.failure_text,
             "blocked": self.blocked,
             "redirected_from_id": self.parent.db_id if self.parent is not None else None,
+            "safe_headers_json": dict(self.safe_headers),
         }
 
 
@@ -363,9 +370,23 @@ class PageRequestCollector:
         if rec.blocked or rec.failed:
             return
 
+        try:
+            raw_headers = resp.headers
+        except Exception:
+            raw_headers = {}
+
         status = resp.status
         if status in _PROXY_ERROR_STATUSES:
-            proxy_reason = resp.headers.get("x-proxy-block-reason")
+            proxy_reason: str | None = None
+            if isinstance(raw_headers, Mapping):
+                for header_name, header_value in raw_headers.items():
+                    if (
+                        isinstance(header_name, str)
+                        and header_name.lower() == "x-proxy-block-reason"
+                        and isinstance(header_value, str)
+                    ):
+                        proxy_reason = header_value
+                        break
             if proxy_reason in _BLOCK_REASON_VALUES:
                 matched = self._match_proxy_decision(req.url, expected_reason=proxy_reason)
                 if matched is not None:
@@ -382,6 +403,10 @@ class PageRequestCollector:
                     return
 
         rec.status_code = status
+        try:
+            rec.safe_headers = extract_safe_response_headers(raw_headers)
+        except Exception:
+            rec.safe_headers = {}
 
     def _on_requestfinished(self, req: Request) -> None:
         if self._closed:

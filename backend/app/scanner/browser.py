@@ -22,7 +22,7 @@ are never relaxed by the public flag, and DEV_ALLOW_LOCALHOST rules are unchange
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import platform
 import time
@@ -58,6 +58,11 @@ from app.config import (
 from app.scanner import url_policy
 from app.scanner.collectors import PageRequestCollector, ROUTE_GUARD_BLOCKED_CODE
 from app.scanner.egress_proxy import BlockReason, EgressProxy, ProxyDecision
+from app.scanner.safe_observations import (
+    DOM_MARKER_ATTRIBUTES,
+    DOM_MARKER_GLOBALS,
+    sanitize_dom_markers,
+)
 
 CHROMIUM_LAUNCH_ARGS: tuple[str, ...] = (
     "--proxy-bypass-list=<-loopback>",
@@ -102,6 +107,54 @@ class PageVisitResult:
     blocked: bool = False
     http_error: bool = False
     navigation_error: str | None = None
+    dom_markers: dict[str, str] = field(default_factory=dict)
+
+
+_DOM_MARKER_EXTRACTION_SCRIPT = """
+({attributes, globals}) => {
+  const markers = {};
+  const generator = document.querySelector('meta[name="generator" i]');
+  if (generator) {
+    const content = generator.getAttribute('content');
+    if (typeof content === 'string' && content.trim() !== '') {
+      markers.meta_generator = content;
+    }
+  }
+  const root = document.documentElement;
+  if (root) {
+    for (const name of attributes) {
+      if (root.hasAttribute(name)) {
+        markers['html_attr:' + name] = root.getAttribute(name) || '';
+      }
+    }
+  }
+  for (const name of globals) {
+    try {
+      if (Object.prototype.hasOwnProperty.call(window, name)) {
+        markers['global:' + name] = 'present';
+      }
+    } catch (error) {}
+  }
+  return markers;
+}
+"""
+
+
+async def _extract_dom_markers(page: Page) -> dict[str, str]:
+    """Read only allowlisted DOM markers from the loaded page; failures yield ``{}``."""
+    try:
+        raw_markers = await page.evaluate(
+            _DOM_MARKER_EXTRACTION_SCRIPT,
+            {
+                "attributes": list(DOM_MARKER_ATTRIBUTES),
+                "globals": list(DOM_MARKER_GLOBALS),
+            },
+        )
+    except PlaywrightError:
+        return {}
+    except Exception:
+        return {}
+    return sanitize_dom_markers(raw_markers)
 
 
 def _clamp_int(value: int, minimum: int, maximum: int) -> int:
@@ -694,6 +747,7 @@ class BrowserSession:
 
             http_error = status_code is not None and status_code >= 400
             title = await page.title()
+            dom_markers = await _extract_dom_markers(page)
 
             raw_hrefs: list[str | None] = await page.eval_on_selector_all(
                 "a[href]",
@@ -726,6 +780,7 @@ class BrowserSession:
                 blocked=False,
                 http_error=http_error,
                 navigation_error=None,
+                dom_markers=dom_markers,
             )
         except PlaywrightTimeoutError as exc:
             if collector is not None:
