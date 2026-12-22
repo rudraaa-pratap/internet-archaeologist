@@ -1,0 +1,119 @@
+{
+  "version": "1.0.0",
+  "rules": [
+    {
+      "id": "category-analytics",
+      "category": "analytics",
+      "description": "Observed contact with a domain commonly associated with analytics or product measurement services.",
+      "confidence": "medium",
+      "domains": [
+        "google-analytics.com",
+        "analytics.google.com",
+        "segment.io",
+        "segment.com",
+        "mixpanel.com",
+        "hotjar.com",
+        "plausible.io",
+        "matomo.cloud"
+      ]
+    },
+    {
+      "id": "category-advertising",
+      "category": "advertising",
+      "description": "Observed contact with a domain commonly associated with advertising or retargeting services.",
+      "confidence": "medium",
+      "domains": [
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "adnxs.com",
+        "taboola.com",
+        "outbrain.com",
+        "criteo.com",
+        "criteo.net"
+      ]
+    },
+    {
+      "id": "category-tag-manager",
+      "category": "tag_manager",
+      "description": "Observed contact with a domain commonly associated with tag management services.",
+      "confidence": "medium",
+      "domains": [
+        "googletagmanager.com",
+        "tiqcdn.com",
+        "tealiumiq.com"
+      ]
+    },
+    {
+      "id": "category-fonts",
+      "category": "fonts",
+      "description": "Observed contact with a domain commonly associated with hosted font delivery.",
+      "confidence": "medium",
+      "domains": [
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+        "use.typekit.net",
+        "fonts.bunny.net"
+      ]
+    },
+    {
+      "id": "category-support",
+      "category": "support",
+      "description": "Observed contact with a domain commonly associated with customer support or chat widgets.",
+      "confidence": "medium",
+      "domains": [
+        "zendesk.com",
+        "zdassets.com",
+        "intercom.io",
+        "intercomcdn.com",
+        "freshdesk.com",
+        "crisp.chat",
+        "livechatinc.com"
+      ]
+    },
+    {
+      "id": "category-video",
+      "category": "video",
+      "description": "Observed contact with a domain commonly associated with embedded or hosted video.",
+      "confidence": "medium",
+      "domains": [
+        "youtube.com",
+        "ytimg.com",
+        "googlevideo.com",
+        "vimeo.com",
+        "vimeocdn.com",
+        "wistia.com",
+        "wistia.net"
+      ]
+    },
+    {
+      "id": "category-error-monitoring",
+      "category": "error_monitoring",
+      "description": "Observed contact with a domain commonly associated with error or application monitoring.",
+      "confidence": "medium",
+      "domains": [
+        "sentry.io",
+        "sentry-cdn.com",
+        "bugsnag.com",
+        "rollbar.com",
+        "newrelic.com",
+        "nr-data.net",
+        "datadoghq.com"
+      ]
+    },
+    {
+      "id": "category-social",
+      "category": "social",
+      "description": "Observed contact with a domain commonly associated with social widgets or share buttons.",
+      "confidence": "medium",
+      "domains": [
+        "connect.facebook.net",
+        "platform.twitter.com",
+        "platform.linkedin.com",
+        "addthis.com",
+        "sharethis.com",
+        "tiktok.com"
+      ]
+    }
+  ]
+}

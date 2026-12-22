@@ -1,0 +1,323 @@
+{
+  "version": "1.0.0",
+  "rules": [
+    {
+      "id": "tech-react",
+      "name": "React",
+      "category": "JavaScript library",
+      "description": "React script filename or a browser global/root attribute commonly emitted by React apps.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "script_url",
+          "pattern": "(?:^|/)react(?:-dom)?(?:\\.production|\\.development)?(?:\\.min)?\\.js$"
+        },
+        {
+          "kind": "html_marker",
+          "key": "global:React",
+          "pattern": "^present$"
+        },
+        {
+          "kind": "html_marker",
+          "key": "html_attr:data-reactroot",
+          "pattern": ".*"
+        }
+      ]
+    },
+    {
+      "id": "tech-vue",
+      "name": "Vue.js",
+      "category": "JavaScript framework",
+      "description": "Vue script filename or browser global marker.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "script_url",
+          "pattern": "(?:^|/)vue(?:\\.runtime)?(?:\\.global)?(?:\\.prod)?(?:\\.min)?\\.js$"
+        },
+        {
+          "kind": "html_marker",
+          "key": "global:Vue",
+          "pattern": "^present$"
+        }
+      ]
+    },
+    {
+      "id": "tech-angular",
+      "name": "Angular",
+      "category": "JavaScript framework",
+      "description": "Angular script filename or the ng-version attribute on the root element.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "script_url",
+          "pattern": "(?:^|/)angular(?:\\.min)?\\.js$"
+        },
+        {
+          "kind": "html_marker",
+          "key": "html_attr:ng-version",
+          "pattern": "^\\d+\\."
+        }
+      ]
+    },
+    {
+      "id": "tech-jquery",
+      "name": "jQuery",
+      "category": "JavaScript library",
+      "description": "jQuery script filename or browser global marker.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "script_url",
+          "pattern": "(?:^|/)jquery(?:-[\\d.]+)?(?:\\.min)?\\.js$"
+        },
+        {
+          "kind": "html_marker",
+          "key": "global:jQuery",
+          "pattern": "^present$"
+        }
+      ]
+    },
+    {
+      "id": "tech-nextjs",
+      "name": "Next.js",
+      "category": "Web framework",
+      "description": "Next.js static asset path or __NEXT_DATA__ browser global.",
+      "confidence": "high",
+      "matchers": [
+        {
+          "kind": "asset_path",
+          "pattern": "^/_next/static/"
+        },
+        {
+          "kind": "html_marker",
+          "key": "global:__NEXT_DATA__",
+          "pattern": "^present$"
+        }
+      ]
+    },
+    {
+      "id": "tech-nuxt",
+      "name": "Nuxt",
+      "category": "Web framework",
+      "description": "Nuxt static asset path or __NUXT__ browser global.",
+      "confidence": "high",
+      "matchers": [
+        {
+          "kind": "asset_path",
+          "pattern": "^/_nuxt/"
+        },
+        {
+          "kind": "html_marker",
+          "key": "global:__NUXT__",
+          "pattern": "^present$"
+        }
+      ]
+    },
+    {
+      "id": "tech-wordpress",
+      "name": "WordPress",
+      "category": "Content management system",
+      "description": "WordPress generator meta tag, wp-content/wp-includes asset path, or wp-embed script.",
+      "confidence": "high",
+      "matchers": [
+        {
+          "kind": "script_url",
+          "pattern": "(?:^|/)wp-embed(?:\\.min)?\\.js$"
+        },
+        {
+          "kind": "asset_path",
+          "pattern": "^/wp-(?:content|includes)/"
+        },
+        {
+          "kind": "html_marker",
+          "key": "meta_generator",
+          "pattern": "^WordPress(?:\\s|$)"
+        }
+      ]
+    },
+    {
+      "id": "tech-drupal",
+      "name": "Drupal",
+      "category": "Content management system",
+      "description": "Drupal response header or generator meta tag.",
+      "confidence": "high",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "x-drupal-cache",
+          "pattern": ".+"
+        },
+        {
+          "kind": "response_header",
+          "header": "x-generator",
+          "pattern": "^Drupal(?:\\s|$)"
+        },
+        {
+          "kind": "html_marker",
+          "key": "meta_generator",
+          "pattern": "^Drupal(?:\\s|$)"
+        }
+      ]
+    },
+    {
+      "id": "tech-php",
+      "name": "PHP",
+      "category": "Server-side language",
+      "description": "X-Powered-By response header identifies PHP.",
+      "confidence": "high",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "x-powered-by",
+          "pattern": "^PHP(?:/|$)"
+        }
+      ]
+    },
+    {
+      "id": "tech-aspnet",
+      "name": "ASP.NET",
+      "category": "Web framework",
+      "description": "ASP.NET response header markers.",
+      "confidence": "high",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "x-powered-by",
+          "pattern": "^ASP\\.NET"
+        },
+        {
+          "kind": "response_header",
+          "header": "x-aspnet-version",
+          "pattern": ".+"
+        }
+      ]
+    },
+    {
+      "id": "tech-express",
+      "name": "Express",
+      "category": "Web framework",
+      "description": "Express sets X-Powered-By: Express by default.",
+      "confidence": "high",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "x-powered-by",
+          "pattern": "^Express$"
+        }
+      ]
+    },
+    {
+      "id": "tech-cloudflare",
+      "name": "Cloudflare",
+      "category": "CDN / edge network",
+      "description": "Cloudflare Server header or cf-ray response header.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "server",
+          "pattern": "(?i)^cloudflare$"
+        },
+        {
+          "kind": "response_header",
+          "header": "cf-ray",
+          "pattern": ".+"
+        }
+      ]
+    },
+    {
+      "id": "tech-vercel",
+      "name": "Vercel",
+      "category": "Hosting platform",
+      "description": "Vercel response headers.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "x-vercel-id",
+          "pattern": ".+"
+        },
+        {
+          "kind": "response_header",
+          "header": "server",
+          "pattern": "(?i)^vercel$"
+        }
+      ]
+    },
+    {
+      "id": "tech-netlify",
+      "name": "Netlify",
+      "category": "Hosting platform",
+      "description": "Netlify Server response header.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "server",
+          "pattern": "(?i)^netlify"
+        }
+      ]
+    },
+    {
+      "id": "tech-nginx",
+      "name": "Nginx",
+      "category": "Web server",
+      "description": "Nginx Server response header.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "server",
+          "pattern": "(?i)^nginx(?:/|$)"
+        }
+      ]
+    },
+    {
+      "id": "tech-apache",
+      "name": "Apache",
+      "category": "Web server",
+      "description": "Apache Server response header.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "server",
+          "pattern": "(?i)^apache(?:/|$)"
+        }
+      ]
+    },
+    {
+      "id": "tech-bootstrap",
+      "name": "Bootstrap",
+      "category": "CSS framework",
+      "description": "Bootstrap stylesheet or script asset filename.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "asset_path",
+          "pattern": "(?:^|/)bootstrap(?:\\.bundle)?(?:\\.min)?\\.(?:css|js)$"
+        }
+      ]
+    },
+    {
+      "id": "tech-shopify",
+      "name": "Shopify",
+      "category": "E-commerce platform",
+      "description": "Shopify response header or browser global marker.",
+      "confidence": "medium",
+      "matchers": [
+        {
+          "kind": "response_header",
+          "header": "x-shopify-stage",
+          "pattern": ".+"
+        },
+        {
+          "kind": "html_marker",
+          "key": "global:Shopify",
+          "pattern": "^present$"
+        }
+      ]
+    }
+  ]
+}
