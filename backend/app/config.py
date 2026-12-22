@@ -47,8 +47,8 @@ SCANNER_USER_AGENT = (
 FIXTURE_ALLOWED_HOSTS = ("127.0.0.1", "::1", "localhost")
 FIXTURE_ALLOWED_PORT = int(os.environ.get("FIXTURE_PORT", "8001"))
 
-# Public-target scanning gate (OFF by default; RELEASE BLOCKER until Phase 6c
-# container/network-level egress rules pass — never enable in tests or README examples).
+# Public-target scanning gate (OFF by default; requires the Phase 6c Docker
+# egress firewall for public deployment — never enable it in tests or README defaults).
 ALLOW_PUBLIC_TARGETS = False
 PUBLIC_TARGETS_CONFIRM_ENV = "CONFIRM_PUBLIC_TARGET_EGRESS"
 PUBLIC_TARGETS_CONFIRM_VALUE = "I_ACCEPT_PUBLIC_EGRESS_RISK"
@@ -64,9 +64,9 @@ def is_dev_allow_localhost() -> bool:
 def is_public_targets_enabled() -> bool:
     """Return True only when ALLOW_PUBLIC_TARGETS and explicit confirmation env vars are both set.
 
-    RELEASE BLOCKER: Do not enable public scanning until container/network-level
-    egress firewall rules pass (Phase 6c). The scanner still enforces url_policy and
-    routes all browser traffic through the local filtering IP-pinning proxy.
+    The scanner still enforces url_policy and routes all browser traffic through
+    the local filtering IP-pinning proxy. For public deployment, run through the
+    Phase 6c Docker entrypoint so container-level egress firewall rules are active.
     """
     raw_flag = os.environ.get("ALLOW_PUBLIC_TARGETS", "")
     flag_enabled = raw_flag.strip().lower() in {"1", "true", "yes", "on"}
@@ -74,6 +74,12 @@ def is_public_targets_enabled() -> bool:
         return False
     confirm = os.environ.get(PUBLIC_TARGETS_CONFIRM_ENV, "").strip()
     return confirm == PUBLIC_TARGETS_CONFIRM_VALUE
+
+
+def is_chromium_container_mode_enabled() -> bool:
+    """Return True when running in the Docker image (adds container-safe Chromium flags)."""
+    raw = os.environ.get("SCANNER_CHROMIUM_CONTAINER_MODE", "")
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def get_database_url() -> str:

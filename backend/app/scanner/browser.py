@@ -52,6 +52,7 @@ from app.config import (
     PAGE_TIMEOUT_MS_CAP,
     SCANNER_USER_AGENT,
     SETTLE_TIME_MS_CAP,
+    is_chromium_container_mode_enabled,
     is_public_targets_enabled,
 )
 from app.scanner import url_policy
@@ -258,7 +259,12 @@ class BrowserSession:
         self.headless = headless
         self.user_agent = user_agent
         self._route_guard_enabled = route_guard_enabled
-        self._launch_args = tuple(launch_args)
+        effective_launch_args = tuple(launch_args)
+        if is_chromium_container_mode_enabled():
+            for container_flag in ("--no-sandbox", "--disable-dev-shm-usage"):
+                if container_flag not in effective_launch_args:
+                    effective_launch_args = effective_launch_args + (container_flag,)
+        self._launch_args = effective_launch_args
         self._resolver = resolver
 
         self._owns_proxy = proxy is None

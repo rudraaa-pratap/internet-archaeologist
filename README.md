@@ -172,8 +172,8 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 - Results are **observed only** from one browser session: no response bodies, cookies, or auth headers are stored, and sensitive query parameter values are redacted before persistence.
 - Service workers and WebSockets are blocked; non-proxied UDP/WebRTC is mitigated but assumed. Browser background traffic and closed-popup/pages beyond `max_pages`/`max_depth` are not recorded.
 - `started_ms`/`duration_ms` are approximate event-arrival timings and `size_bytes` may be `null`; blocked requests store `status_code: null`, `blocked: true`, and a fixed reason code.
-- Public scanning remains disabled by default (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate). Phase 6a wires the explicit opt-in env vars, full public URL policy, proxy enforcement, startup warning, and per-scan warning, but public use is a **release blocker** until the container/network-level egress rules in Part 6c exist.
-- Scan deletion (`DELETE /api/scans/{id}`) and 7-day retention cleanup are implemented in Phase 6b. The React dashboard is Phase 5; Docker packaging and container/network egress rules are Phase 6c.
+- Public scanning remains disabled by default (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate). The explicit opt-in env vars, full public URL policy, proxy enforcement, startup warning, and per-scan warning are wired in Phase 6a, and the Docker entrypoint installs strict container/network egress firewall rules in Phase 6c. Complete the Phase 6c clean-machine verification checklist before enabling public targets; public use remains blocked until that container verification passes.
+- Scan deletion (`DELETE /api/scans/{id}`) and 7-day retention cleanup are implemented in Phase 6b. The React dashboard, Docker packaging, non-root runtime, and container egress firewall are implemented in Phases 5 and 6c.
 
 ---
 
@@ -218,7 +218,7 @@ Then use three terminals from the repository root:
 Open `http://localhost:5173` and scan the fixture URL `http://127.0.0.1:8001/`.
 
 - `DEV_ALLOW_LOCALHOST=true` permits only the configured fixture hosts (`127.0.0.1`, `localhost`, `::1`) on the fixture port (`8001` by default). Never enable it in production.
-- Public targets remain disabled by default (`ALLOW_PUBLIC_TARGETS` off). Submitting a valid public URL creates a scan that fails with `"Non-fixture targets are disabled until the egress proxy is implemented"`, shown in the progress panel; blocked/invalid targets return errors on the form. The explicit public-target opt-in is wired in Phase 6a but is a release blocker until the Phase 6c container network rules exist; never enable it in README examples or Docker files.
+- Public targets remain disabled by default (`ALLOW_PUBLIC_TARGETS` off). Submitting a valid public URL creates a scan that fails with `"Non-fixture targets are disabled until the egress proxy is implemented"`, shown in the progress panel; blocked/invalid targets return errors on the form. The explicit public-target opt-in is wired in Phase 6a and the Phase 6c Docker entrypoint installs the container egress firewall; keep Docker Compose defaults off and complete the Phase 6c clean-machine verification before enabling public targets.
 - The form sends URL, max pages (server cap 50) and max depth (server cap 3). Out-of-range integers are sent to the server so the real clamping warnings are displayed in the progress panel.
 - The progress panel polls `GET /api/scans/{id}` every 1.5 seconds, stops at `completed`/`cancelled`/`failed` and on unmount, and shows a Connection problem state with Retry if polling fails.
 
@@ -279,8 +279,8 @@ cd backend
 
 - The egress proxy now tries each DNS-validated IP address in order without re-resolving, with a per-address connect timeout and an overall connect deadline. Refused requests still make zero upstream connections.
 - `backend/tests/test_safety_suite.py` covers loopback, private, link-local, cloud metadata, obfuscated IP, userinfo, redirect, DNS rebinding, IPv6, and sub-resource/form-POST SSRF cases through URL policy and the real browser/proxy path using injected test resolvers (no real internet).
-- `ALLOW_PUBLIC_TARGETS` remains **off by default** in config, tests, README examples, and future Docker files. Public targets are allowed only when both `ALLOW_PUBLIC_TARGETS` and `CONFIRM_PUBLIC_TARGET_EGRESS` are set, the URL passes the full public URL policy, and traffic still runs through the proxy; private/loopback targets and `DEV_ALLOW_LOCALHOST` fixture rules are never relaxed. Enabling it logs a startup warning and adds `"public targets enabled"` to every scan.
-- **Release blocker:** public scanning must not be enabled until the container/network-level egress firewall rules in Part 6c exist. Docker packaging and network rules are not part of 6a.
+- `ALLOW_PUBLIC_TARGETS` remains **off by default** in config, tests, README defaults, `Dockerfile`, and `docker-compose.yml`. Public targets are allowed only when both `ALLOW_PUBLIC_TARGETS` and `CONFIRM_PUBLIC_TARGET_EGRESS` are set, the URL passes the full public URL policy, and traffic still runs through the proxy; private/loopback targets and `DEV_ALLOW_LOCALHOST` fixture rules are never relaxed. Enabling it logs a startup warning and adds `"public targets enabled"` to every scan.
+- **Release blocker / Phase 6c status:** the Phase 6c Docker entrypoint installs strict container egress firewall rules (fail closed) before dropping to the non-root scanner user. Public targets remain off by default and should not be exposed until the Phase 6c clean-machine Docker verification checklist has been run on the deployment host.
 - Run the safety suite from `backend/`:
   ```bash
   ../.venv/bin/pytest -q tests/test_safety_suite.py
@@ -300,4 +300,69 @@ cd backend
   ```bash
   ../.venv/bin/pytest -q tests/test_hardening_6b.py
   ```
-- Docker packaging, non-root container setup, container/network-level egress firewall rules, and clean-machine verification remain Phase 6c. Public scanning remains off by default and release-blocked until then.
+- Docker packaging, non-root container setup, container/network-level egress firewall rules, and the clean-machine verification checklist are implemented/documented in Phase 6c below. Public scanning remains off by default and should stay blocked until that checklist passes on the deployment host.
+
+## Phase 6c: Docker Packaging, Non-Root Runtime & Container Egress Firewall
+
+### What is included
+- **`Dockerfile`** — multi-stage build: Node 24 builds the React frontend; Python 3.11 installs pinned backend requirements and Playwright Chromium, creates the non-root `scanner` user (uid/gid `10001`), and copies the built frontend to `/app/frontend-dist`. FastAPI serves the dashboard at `/` via `FRONTEND_DIST_DIR` without masking `/api` 404 envelopes.
+- **`docker-compose.yml`** — one `app` service published only on `127.0.0.1:8000`, persisted SQLite database in the named `scanner-data:/data` volume, read-only root filesystem, writable `/tmp` tmpfs, `init: true`, `no-new-privileges:true`, `cap_drop: ALL` plus only `NET_ADMIN`, `SETGID`, and `SETUID`. No host secrets, `.env`, SSH keys, or Docker socket are mounted. Defaults keep `ALLOW_PUBLIC_TARGETS=false`.
+- **`docker/entrypoint.py`** — starts as root only long enough to install the container egress firewall (`NET_ADMIN`), then drops all privileges to the non-root `scanner` user before starting the optional loopback fixture server and `uvicorn`/Chromium. If strict firewall installation fails, the container refuses to start (fail closed). `SCANNER_EGRESS_FIREWALL=off` exists for local debugging only and is refused when `ALLOW_PUBLIC_TARGETS` is enabled.
+- **Container egress firewall (`backend/app/container_egress.py`)** — installs an IPv4 `iptables` (and IPv6 `ip6tables` when a non-loopback IPv6 interface exists) `OUTPUT` chain `IA_EGRESS`. It allows loopback (local proxy, fixture server, Docker embedded DNS), established/related connections, DNS port 53, and public TCP 80/443 only. It rejects private/RFC1918, CGNAT, non-loopback loopback, link-local/cloud metadata (`169.254.0.0/16`), multicast, reserved/documentation, and IPv6 transition/private ranges. This complements, and does not replace, `url_policy` and the IP-pinning `EgressProxy`.
+- **Container Chromium mode** — `SCANNER_CHROMIUM_CONTAINER_MODE=true` adds `--no-sandbox` and `--disable-dev-shm-usage`; Chromium still runs as the non-root `scanner` user, with container isolation and the egress firewall as compensating controls.
+
+### Run with Docker Compose (safe fixture-only defaults)
+Prerequisites: Docker Engine with Compose v2 on a Linux host or Docker Desktop.
+
+```bash
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+Open `http://127.0.0.1:8000/` for the dashboard and scan the container-local fixture URL `http://127.0.0.1:8001/` (the fixture server binds loopback inside the container; it is not published to the host). Follow logs with `docker compose logs -f app`. Stop with `docker compose down` (the named scan database volume persists; use `docker compose down -v` to remove it).
+
+### Clean-machine verification checklist
+Run this on the machine where the container will be used. It is the required release check for public-target use. **The development environment for this change had no Docker/Podman installed, so these container build/runtime checks have not been executed there; public use remains unverified until this checklist passes on a Docker host.**
+
+```bash
+# 1. Build and start with safe defaults (fixture-only, strict egress firewall)
+docker compose build
+docker compose up -d
+docker compose ps
+
+# 2. Confirm the runtime processes run as the non-root scanner user (uid 10001)
+docker compose exec --user scanner app id
+docker top "$(docker compose ps -q app)"
+
+# 3. Confirm the egress firewall chain is installed and blocks metadata/private targets
+docker compose exec app iptables -S IA_EGRESS
+docker compose exec app sh -c 'ip6tables -S IA_EGRESS 2>/dev/null || true'
+docker compose exec app python -c "import socket; s=socket.socket(); s.settimeout(2); print('metadata connect_ex:', s.connect_ex(('169.254.169.254', 80)))"
+# Expect a quick nonzero result (rejected), not a successful connection.
+
+# 4. Verify a fixture scan succeeds through the API
+SCAN_ID=$(curl -s -X POST http://127.0.0.1:8000/api/scans \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"http://127.0.0.1:8001/","max_pages":20,"max_depth":2,"settle_time_ms":400}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["scan_id"])')
+curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID"          # poll until status is "completed"
+curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/graph"
+curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" | python3 -m json.tool | head -40
+```
+
+Also confirm:
+- `http://127.0.0.1:8000/` renders the dashboard from the same container and scanning the fixture shows pages, requests, graph nodes/edges, and export.
+- `docker inspect "$(docker compose ps -q app)"` shows only the `scanner-data` volume mounted at `/data` and no host secrets or Docker socket.
+- If the host has an IPv6 interface, `ip6tables -S IA_EGRESS` shows the IPv6 reject/allow chain as well.
+
+### Optional public-target opt-in (only after the checklist passes)
+Public scanning is **off by default** and should stay blocked until the clean-machine checklist above passes and you are authorized to scan the target. Only then, opt in explicitly with both env vars and disable the fixture gate/site:
+
+```bash
+DEV_ALLOW_LOCALHOST=false RUN_FIXTURE_SITE=false \
+ALLOW_PUBLIC_TARGETS=true CONFIRM_PUBLIC_TARGET_EGRESS=I_ACCEPT_PUBLIC_EGRESS_RISK \
+docker compose up -d --build
+```
+
+Scan only sites you own or have explicit permission to inspect (for example, your own site or the IANA documentation domain `https://example.com/`). Keep the port bound to `127.0.0.1`; the MVP has no authentication. For anything beyond local single-user use, also add host/network-level egress allowlists and access controls in front of the container. The app logs a loud startup warning and adds `"public targets enabled"` to every scan when this opt-in is active.

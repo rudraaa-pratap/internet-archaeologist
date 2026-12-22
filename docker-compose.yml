@@ -1,0 +1,36 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: internet-archaeologist:mvp
+    init: true
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: sqlite:////data/archaeologist.db
+      FRONTEND_DIST_DIR: /app/frontend-dist
+      FIXTURE_PORT: "8001"
+      DEV_ALLOW_LOCALHOST: "${DEV_ALLOW_LOCALHOST:-true}"
+      RUN_FIXTURE_SITE: "${RUN_FIXTURE_SITE:-true}"
+      SCANNER_CHROMIUM_CONTAINER_MODE: "true"
+      SCANNER_EGRESS_FIREWALL: "${SCANNER_EGRESS_FIREWALL:-strict}"
+      ALLOW_PUBLIC_TARGETS: "${ALLOW_PUBLIC_TARGETS:-false}"
+      CONFIRM_PUBLIC_TARGET_EGRESS: "${CONFIRM_PUBLIC_TARGET_EGRESS:-}"
+    volumes:
+      - scanner-data:/data
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    stop_grace_period: 20s
+
+volumes:
+  scanner-data:

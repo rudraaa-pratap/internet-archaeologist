@@ -5,10 +5,13 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import logging
+import os
+from pathlib import Path
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.results import router as results_router
@@ -41,18 +44,51 @@ def _error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
     return {"error": {"code": code, "message": message}}
 
 
+def _mount_frontend_if_configured(application: FastAPI) -> None:
+    """Serve a built frontend from FRONTEND_DIST_DIR without masking API 404s."""
+    raw = os.environ.get("FRONTEND_DIST_DIR", "").strip()
+    if not raw:
+        return
+    dist_dir = Path(raw)
+    index_file = dist_dir / "index.html"
+    if not index_file.is_file():
+        logger.warning(
+            "FRONTEND_DIST_DIR is set but %s does not contain index.html; frontend not served.",
+            dist_dir,
+        )
+        return
+    assets_dir = dist_dir / "assets"
+    if assets_dir.is_dir():
+        application.mount(
+            "/assets",
+            StaticFiles(directory=str(assets_dir)),
+            name="frontend-assets",
+        )
+
+    @application.get("/", include_in_schema=False)
+    async def serve_frontend_index() -> FileResponse:
+        return FileResponse(index_file)
+
+
 def create_app(*, start_scans: bool = True) -> FastAPI:
     """Create and configure the FastAPI application."""
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         if is_public_targets_enabled():
+            firewall_state = (
+                "active"
+                if os.environ.get("SCANNER_EGRESS_FIREWALL_ACTIVE", "").strip().lower()
+                == "strict"
+                else "NOT confirmed active"
+            )
             logger.warning(
                 "WARNING: PUBLIC TARGET SCANNING IS ENABLED (ALLOW_PUBLIC_TARGETS + "
                 "%s). All browser traffic still routes through the local filtering "
-                "egress proxy, but container/network egress firewall rules are a "
-                "release blocker before public use.",
+                "egress proxy; container/network egress firewall: %s. Use the Phase 6c "
+                "Docker entrypoint for public deployment.",
                 "CONFIRM_PUBLIC_TARGET_EGRESS",
+                firewall_state,
             )
         if getattr(application.state, "session_factory", None) is None:
             init_db()
@@ -115,6 +151,7 @@ def create_app(*, start_scans: bool = True) -> FastAPI:
 
     application.include_router(scans_router)
     application.include_router(results_router)
+    _mount_frontend_if_configured(application)
     return application
 
 
