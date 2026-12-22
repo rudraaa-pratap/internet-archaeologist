@@ -174,7 +174,7 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 - Results are **observed only** from one browser session: no response bodies, cookies, or auth headers are stored, and sensitive query parameter values are redacted before persistence.
 - Service workers and WebSockets are blocked; non-proxied UDP/WebRTC is mitigated but assumed. Browser background traffic and closed-popup/pages beyond `max_pages`/`max_depth` are not recorded.
 - `started_ms`/`duration_ms` are approximate event-arrival timings and `size_bytes` may be `null`; blocked requests store `status_code: null`, `blocked: true`, and a fixed reason code.
-- Public scanning remains disabled by default (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate). The explicit opt-in env vars, full public URL policy, proxy enforcement, startup warning, and per-scan warning are wired in Phase 6a, and the Docker entrypoint installs strict container/network egress firewall rules in Phase 6c. Complete the Phase 6c clean-machine verification checklist before enabling public targets; public use remains blocked until that container verification passes.
+- Public scanning remains disabled by default (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate). The explicit opt-in env vars, full public URL policy, proxy enforcement, startup warning, and per-scan warning are wired in Phase 6a, and the Docker entrypoint installs strict container/network egress firewall rules in Phase 6c. The Phase 6c clean-machine Docker checklist has passed for `v0.6-mvp`; public targets still require explicit opt-in and authorization to scan the target.
 - Scan deletion (`DELETE /api/scans/{id}`) and 7-day retention cleanup are implemented in Phase 6b. The React dashboard, Docker packaging, non-root runtime, and container egress firewall are implemented in Phases 5 and 6c.
 
 ---
@@ -325,7 +325,7 @@ docker compose ps
 Open `http://127.0.0.1:8000/` for the dashboard and scan the container-local fixture URL `http://127.0.0.1:8001/` (the fixture server binds loopback inside the container; it is not published to the host). Follow logs with `docker compose logs -f app`. Stop with `docker compose down` (the named scan database volume persists; use `docker compose down -v` to remove it).
 
 ### Clean-machine verification checklist
-Run this on the machine where the container will be used. It is the required release check for public-target use. **The development environment for this change had no Docker/Podman installed, so these container build/runtime checks have not been executed there; public use remains unverified until this checklist passes on a Docker host.**
+Run this on the machine where the container will be used. It is the required release check for public-target use. **This checklist passed on a clean Docker host for `v0.6-mvp`, including build/start, non-root scanner runtime, `IA_EGRESS` firewall enforcement, a fixture scan, and an authorized public-site scan. The original development environment had no Docker/Podman installed, so the runtime checks are recorded from that clean Docker host rather than the development machine.**
 
 ```bash
 # 1. Build and start with safe defaults (fixture-only, strict egress firewall)
@@ -371,8 +371,9 @@ Scan only sites you own or have explicit permission to inspect (for example, you
 
 ## Phase 6d: MVP Release Finalization
 
-- **Release notes:** `RELEASE_NOTES.md` records the `v0.6-mvp` scope, verification results, known limitations, remaining clean-machine Docker checks, and next steps.
+- **Release notes:** `RELEASE_NOTES.md` records the `v0.6-mvp` scope, verification results, known limitations, clean-machine Docker checks, and next steps.
 - **Local release verification:** with the fixture server and backend serving the built frontend from `FRONTEND_DIST_DIR`, a real Chromium fixture scan completed with 5 pages, 27 requests, 7 overview nodes, 35 overview edges, and 13 expanded `127.0.0.1` nodes; export environment/limitations and scan deletion were verified.
-- **Release tag:** `v0.6-mvp` is the MVP release tag once final approval is given.
-- **Remaining release blocker:** the Docker clean-machine checklist above must still be run on a Docker host before public-target scanning is enabled; public scanning remains off by default.
-- **What to change next:** see `RELEASE_NOTES.md` (clean-machine Docker/public verification, host controls if exposing beyond localhost, then post-MVP phases).
+- **Release tag:** `v0.6-mvp` is the MVP release tag.
+- **Clean-machine verification:** the Docker build/start, non-root scanner runtime, `IA_EGRESS` firewall, fixture scan, and an authorized public-site scan passed on a clean Docker host.
+- **Public scanning:** remains off by default and requires explicit opt-in plus authorization to scan the target.
+- **What to change next:** see `RELEASE_NOTES.md` (host controls if exposing beyond localhost, then post-MVP phases; re-run the Docker checklist after runtime/base-image/firewall changes).

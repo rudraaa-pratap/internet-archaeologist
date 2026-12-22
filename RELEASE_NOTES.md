@@ -4,7 +4,7 @@
 
 Phases 0–6 of `guide.pdf` are implemented: a user can submit a URL, run a bounded isolated headless Chromium scan, and explore an evidence-backed page–domain–resource graph with a request table and evidence drawer.
 
-Release tag (pending final approval): `v0.6-mvp`
+Release tag: `v0.6-mvp`
 
 ## Included
 
@@ -14,7 +14,7 @@ Release tag (pending final approval): `v0.6-mvp`
 - **Graph & results APIs**: `pages`, `requests` (paginated/filterable), `graph` (`overview` / expanded domain views + filters), and full JSON `export` with scan config, environment, limitations, pages, requests, domains, and graph.
 - **Dashboard**: React/TypeScript/Vite/Tailwind UI with scan form, 1.5s polling progress panel, cancel, Cytoscape graph, filters/search/node details, paginated/filterable request table, and evidence drawer. Scanned data is rendered as plain text only.
 - **Responsible crawling & lifecycle**: per-host throttling, `robots.txt` check with visible warnings, identifying User-Agent, guaranteed browser/proxy cleanup, scan deletion, and 7-day retention cleanup.
-- **Hardening & release**: adversarial safety suite, `DELETE /api/scans/{id}`, retention loop, environment metadata, Dockerfile (non-root `scanner` user, built frontend served by FastAPI), `docker-compose.yml` (read-only rootfs, dropped capabilities, named data volume, no host secrets), and fail-closed container egress firewall (`IA_EGRESS` iptables/ip6tables chain) installed before dropping privileges.
+- **Hardening & release**: adversarial safety suite, `DELETE /api/scans/{id}`, retention loop, environment metadata, Dockerfile (non-root `scanner` user, Playwright Chromium with its `libatomic1` runtime dependency, built frontend served by FastAPI), `docker-compose.yml` (read-only rootfs, dropped capabilities, named data volume, no host secrets), and fail-closed container egress firewall (`IA_EGRESS` iptables/ip6tables chain) installed before dropping privileges.
 
 ## Verification
 
@@ -28,14 +28,18 @@ Observed in the development environment:
 - `docker-compose.yml` YAML parse → **ok**.
 - `git diff --check` → clean.
 
-Not verified in the development environment (no Docker/Podman installed):
+Verified on a clean Docker host:
 
-- `docker build` / `docker compose up`.
-- In-container fixture scan and authorized public-site scan.
-- Clean-machine Docker verification checklist in `README.md`.
-- In-container enforcement of the `IA_EGRESS` firewall against live traffic.
+- `docker compose build` / `docker compose up` with the safe fixture-only defaults.
+- Container runtime processes run as the non-root `scanner` user (uid/gid `10001`).
+- `IA_EGRESS` IPv4/IPv6 firewall chain installed and metadata/private egress blocked.
+- In-container fixture scan completed through the API and rendered in the dashboard.
+- Authorized public-site scan completed with explicit `ALLOW_PUBLIC_TARGETS` opt-in.
+- The README Phase 6c clean-machine checklist passed end to end.
 
-**Public-target scanning remains off by default and should stay blocked until the README Phase 6c clean-machine checklist passes on a Docker host.** The `IA_EGRESS` rule construction/install logic is unit-tested with an injected runner; real kernel enforcement inside a running container is still unverified.
+The original development environment had no Docker/Podman installed, so the Docker runtime checks above were recorded from the clean Docker host rather than that machine.
+
+**Public-target scanning remains off by default and requires both opt-in env vars plus authorization to scan the target.**
 
 ## Known Limitations
 
@@ -46,7 +50,7 @@ Not verified in the development environment (no Docker/Podman installed):
 - Blocked-request correlation is by host/port within a visit window, so same-host concurrent blocks can share a match.
 - `ALLOW_PUBLIC_TARGETS` requires both opt-in env vars and remains fixture-only by default; `DEV_ALLOW_LOCALHOST` is for local fixture development only.
 - Single concurrent scan, SQLite storage, no user accounts/auth, no scan history list, no scheduled scans.
-- Docker image runtime/egress firewall behavior awaits clean-machine verification.
+- Docker image runtime and `IA_EGRESS` firewall behavior were verified on a clean Docker host for `v0.6-mvp`; re-run the checklist after runtime, base-image, or firewall changes.
 
 ## What I'd Change Next
 

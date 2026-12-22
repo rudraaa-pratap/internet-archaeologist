@@ -341,14 +341,15 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 - **Frontend serving:** FastAPI mounts `FRONTEND_DIST_DIR` assets and serves `index.html` at `/` without masking `/api` 404 error envelopes. Compose sets `FRONTEND_DIST_DIR=/app/frontend-dist`.
 - **Container Chromium mode:** `SCANNER_CHROMIUM_CONTAINER_MODE=true` adds `--no-sandbox` and `--disable-dev-shm-usage` to `BrowserSession` launch args (still non-root, isolated by container + firewall).
 - **Tests (`backend/tests/test_hardening_6c.py`):** firewall CIDR/rule coverage (IPv4/IPv6 private, metadata, multicast, transition ranges), rule installation + fail-closed behavior via injected runner, entrypoint refusal to disable firewall with public targets, container-only Chromium flags, Dockerfile/Compose/entrypoint hardening contract, and built-frontend serving without masking API 404s.
-- **Verification limitation:** the development environment had no Docker or Podman installed, so `docker build`/`docker compose up`, in-container fixture/public scans, and clean-machine verification were **not executed**. README contains the required clean-machine verification checklist; public use remains unverified/release-blocked until that checklist passes on a Docker host.
+- **Verification:** the original development environment had no Docker or Podman installed, so `docker build`/`docker compose up`, in-container fixture/public scans, and clean-machine verification were **not executed there**. The README clean-machine checklist was subsequently run on a Docker host for `v0.6-mvp` and passed: build/start, non-root `scanner` runtime, `IA_EGRESS` firewall enforcement, fixture scan, and an authorized public-site scan.
 
 ### Phase 6d MVP release finalization
 
-- **Release notes:** `RELEASE_NOTES.md` documents `v0.6-mvp` scope, verification, known limitations, remaining clean-machine Docker verification, and next steps.
+- **Release notes:** `RELEASE_NOTES.md` documents `v0.6-mvp` scope, verification, known limitations, clean-machine Docker verification, and next steps.
 - **Local end-to-end verification:** real fixture server + backend serving `frontend/dist` via `FRONTEND_DIST_DIR` + real Chromium completed a fixture scan with 5 pages, 27 requests, 7 overview nodes, 35 overview edges, and 13 expanded `127.0.0.1` nodes; export environment (`browser_version`) and limitations present; delete verified; dashboard root served.
 - **Suite results recorded:** backend **291 passed**, frontend **93 passed** (9 files), `npm run build` passed, secrets scan OK, Compose YAML parse ok, `git diff --check` clean.
-- **Release tag:** `v0.6-mvp` pending final approval. Public scanning remains off by default and blocked on the Phase 6c clean-machine Docker checklist, which could not be run in this environment (no Docker/Podman).
+- **Release tag:** `v0.6-mvp`. Public scanning remains off by default and requires explicit opt-in plus authorization to scan the target.
+- **Clean-machine Docker verification:** the README Phase 6c checklist passed on a Docker host, including build/start, non-root `scanner` runtime, `IA_EGRESS` firewall enforcement, fixture scan, and an authorized public-site scan.
 
 ### Phase 6a safety guarantees
 
@@ -365,4 +366,4 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 - `wss://` tunnels inside `CONNECT host:443` (TLS payloads are opaque; destination IP is checked/pinned, but tunnel contents and WebSocket handshake inside TLS are not inspected; page-level WebSocket blocking is not a security boundary).
 - DNS-over-HTTPS / DNS-over-TLS performed inside the browser (relies on `--host-resolver-rules` and proxy routing assumptions; not directly tested).
 - WebRTC/STUN/TURN non-proxied UDP (launch flags verified, no live STUN/TURN test) and service-worker registration (context flag set, not separately exercised).
-- Container egress firewall rule construction/install logic is unit-tested with an injected command runner, but real Docker build/runtime, in-container fixture/public scans, and clean-machine Docker verification have not been executed in this environment (no Docker/Podman available); live public-internet scanning is intentionally not used in tests.
+- Container egress firewall rule construction/install logic is unit-tested with an injected command runner, and the clean-machine Docker checklist (build/start, non-root runtime, `IA_EGRESS` enforcement, fixture scan, authorized public-site scan) passed on a Docker host for `v0.6-mvp`. Live public-internet scanning is intentionally not used in the automated test suite.
