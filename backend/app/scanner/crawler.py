@@ -14,6 +14,8 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -36,14 +38,17 @@ from app.config import (
     MIN_PAGES,
     MIN_SETTLE_TIME_MS,
     PAGE_TIMEOUT_MS_CAP,
+    PER_HOST_DELAY_S,
     PUBLIC_TARGETS_SCAN_WARNING,
+    ROBOTS_CHECK_TIMEOUT_MS,
+    SCANNER_USER_AGENT,
     SCAN_TOTAL_TIMEOUT_S,
     SETTLE_TIME_MS_CAP,
     is_public_targets_enabled,
 )
 from app.models import Page, Scan
 from app.scanner import url_policy
-from app.scanner.browser import BrowserSession
+from app.scanner.browser import BrowserSession, build_environment_metadata
 from app.scanner.collectors import PageRequestCollector
 
 
@@ -137,6 +142,8 @@ async def crawl(
     max_requests_per_page: int = MAX_REQUESTS_PER_PAGE,
     request_batch_size: int = DEFAULT_REQUEST_BATCH_SIZE,
     resolver: url_policy.HostResolver | None = None,
+    per_host_delay_s: float = PER_HOST_DELAY_S,
+    check_robots: bool = True,
 ) -> CrawlResult:
     """Run a bounded breadth-first crawl for ``scan`` and persist ``pages`` rows.
 
@@ -188,6 +195,10 @@ async def crawl(
     depth_limit_hit = False
     timed_out_by_scan_budget = False
     stop_reason: str | None = None
+    last_visit_by_host: dict[str, float] = {}
+    robots_cache: dict[str, RobotFileParser | None] = {}
+    robots_checked_origins: set[str] = set()
+    robots_warnings: set[str] = set()
 
     async def _enqueue_candidate(real_url: str, depth: int) -> None:
         nonlocal skipped_count, depth_limit_hit
@@ -319,6 +330,91 @@ async def crawl(
                 except asyncio.CancelledError:
                     pass
 
+    async def _robots_allows(url: str, *, timeout_ms: int) -> bool:
+        """Check cached robots.txt rules for ``url`` and emit a visible warning if disallowed."""
+        if not check_robots:
+            return True
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return True
+        origin = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+        if not origin or origin == "://":
+            return True
+        if origin not in robots_checked_origins:
+            robots_checked_origins.add(origin)
+            fetcher = getattr(session, "fetch_robots_txt", None)
+            if fetcher is None:
+                robots_cache[origin] = None
+            else:
+                try:
+                    status_code, body, error = await fetcher(
+                        origin + "/",
+                        timeout_ms=min(timeout_ms, ROBOTS_CHECK_TIMEOUT_MS),
+                    )
+                except Exception:
+                    status_code, body, error = None, None, "robots.txt fetch failed"
+                if error:
+                    warning = (
+                        f"robots.txt check failed for {redact_url(origin)}/; "
+                        "continuing without robots restrictions."
+                    )
+                    if warning not in robots_warnings:
+                        robots_warnings.add(warning)
+                        _append_warning(scan, warning)
+                    robots_cache[origin] = None
+                elif status_code == 200 and body is not None:
+                    parser = RobotFileParser()
+                    parser.parse(body.splitlines())
+                    robots_cache[origin] = parser
+                else:
+                    robots_cache[origin] = None
+        parser = robots_cache.get(origin)
+        if parser is None:
+            return True
+        if parser.can_fetch(SCANNER_USER_AGENT, url):
+            return True
+        warning = f"robots.txt disallowed {redact_url(url)}; page skipped."
+        if warning not in robots_warnings:
+            robots_warnings.add(warning)
+            _append_warning(scan, warning)
+        return False
+
+    async def _wait_for_host_throttle(url: str) -> str | None:
+        """Sleep until the per-host delay has elapsed; return a stop reason if interrupted."""
+        if per_host_delay_s <= 0:
+            return None
+        try:
+            host = (urlsplit(url).hostname or "").lower()
+        except ValueError:
+            host = ""
+        if not host:
+            return None
+        last = last_visit_by_host.get(host)
+        if last is None:
+            return None
+        wait_s = per_host_delay_s - (time.monotonic() - last)
+        if wait_s <= 0:
+            return None
+        remaining_s = deadline - time.monotonic()
+        if remaining_s <= 0:
+            return "timeout"
+        # Do not spend a tight remaining scan budget on an artificial throttle delay.
+        if remaining_s <= max(0.5, per_host_delay_s * 2):
+            return None
+        sleep_s = min(wait_s, remaining_s)
+        if cancel_event is not None:
+            try:
+                await asyncio.wait_for(cancel_event.wait(), timeout=sleep_s)
+                return "cancelled"
+            except asyncio.TimeoutError:
+                pass
+        else:
+            await asyncio.sleep(sleep_s)
+        if time.monotonic() >= deadline:
+            return "timeout"
+        return None
+
     completed_loop = False
     try:
         if cancel_event is not None and cancel_event.is_set():
@@ -326,6 +422,9 @@ async def crawl(
         else:
             if owns_session:
                 await session.start()
+            browser_version = getattr(session, "browser_version", None)
+            scan.environment_json = build_environment_metadata(browser_version)
+            db.commit()
 
             await _enqueue_candidate(scan.start_url, 0)
             db.commit()
@@ -393,6 +492,29 @@ async def crawl(
                     skipped_count += 1
                     db.commit()
                     continue
+
+                remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+                if not await _robots_allows(real_url, timeout_ms=min(page_timeout_ms, remaining_ms)):
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="skipped",
+                        links_json=[],
+                    )
+                    skipped_count += 1
+                    db.commit()
+                    continue
+
+                throttle_stop = await _wait_for_host_throttle(real_url)
+                if throttle_stop is not None:
+                    stop_reason = throttle_stop
+                    break
+                host = (urlsplit(real_url).hostname or "").lower()
+                last_visit_by_host[host] = time.monotonic()
 
                 current_page = _upsert_page(
                     db,
@@ -526,6 +648,22 @@ async def crawl(
                         depth=depth,
                         status="skipped",
                         links_json=[],
+                    )
+                    skipped_count += 1
+                    db.commit()
+                    continue
+
+                if not await _robots_allows(final_url, timeout_ms=page_timeout_ms):
+                    _upsert_page(
+                        db,
+                        pages_by_key,
+                        scan_id=scan.id,
+                        real_url=real_url,
+                        norm_key=norm_key,
+                        depth=depth,
+                        status="skipped",
+                        title=visit_result.title,
+                        links_json=list(visit_result.links),
                     )
                     skipped_count += 1
                     db.commit()

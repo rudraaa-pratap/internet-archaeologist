@@ -255,7 +255,7 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 - Tests: pagination bounds/defaults, each/combined filter, deterministic order, unknown scan 404, overview excludes resources, expanded chosen domain only, filters, evidence non-null, overview matches golden, invalid view/domain errors.
 
 #### Part 4.4 — Export API, docs, end-to-end verification & tag
-- `GET /api/scans/{id}/export`: JSON with `scan` metadata (id, start_url, status, timestamps, elapsed_ms, error, cancel_requested, warnings), `config`, `environment` (`environment_json`, null until Phase 6 browser-version capture), static `limitations` statement (observed-only single browser session, no bodies/cookies/auth headers, blocked channels, scan limits), `pages`, `requests`, `domains`, `graph` (all nodes/edges); unknown scan → 404; never exposes secrets.
+- `GET /api/scans/{id}/export`: JSON with `scan` metadata (id, start_url, status, timestamps, elapsed_ms, error, cancel_requested, warnings), `config`, `environment` (`environment_json`; live scans populated in Phase 6b, older/seeded scans may be `null`), static `limitations` statement (observed-only single browser session, no bodies/cookies/auth headers, blocked channels, scan limits), `pages`, `requests`, `domains`, `graph` (all nodes/edges); unknown scan → 404; never exposes secrets.
 - Wrap-up: README Phase 4 section (endpoints, graph vocabulary, filters, golden graph regeneration, limitations), export leak test, full `pytest -v`, secrets scanner, manual fixture scan demo curls, commit per part, tag `v0.4-graph-api` after approval.
 
 #### Phase 4 decisions (approved defaults)
@@ -304,7 +304,7 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
   - Tests cover export request/error handling and `evidenceModel` resolution, `EvidenceDrawer` request/edge evidence, not-found/missing references, loading, export-error retry, close/Escape/backdrop/focus restoration, untrusted-text plain rendering, request-table selection/highlighting, graph edge selection/highlighting, and an App integration test opening the drawer from a request row (export fetched once and cached across close/reopen).
 - **Backend gaps (do not add silently; ask first)**:
   - No evidence lookup route and no single-request/single-page-by-id route. Graph edges expose `request_id` XOR `evidence_page_id`; the 5d drawer uses `/export`, which contains all pages, requests, domains, and graph nodes/edges (and `/graph` + `/requests?page_id=` + `/pages` can be combined).
-  - `/requests` filters only `domain`, `resource_type`, `status_code`, and `page_id` (no `blocked`, `failed`, `method`, `redirected_from_id`, or text search). `/pages` accepts only `limit`/`offset`. There is no scan list/history route and no delete route yet (delete is Phase 6); `export.environment` stays `null` until Phase 6.
+  - `/requests` filters only `domain`, `resource_type`, `status_code`, and `page_id` (no `blocked`, `failed`, `method`, `redirected_from_id`, or text search). `/pages` accepts only `limit`/`offset`. There is no scan list/history route. `DELETE /api/scans/{id}` and retention cleanup were added in Phase 6b; `export.environment` is populated for live scans in Phase 6b while seeded/legacy rows may remain `null`.
 
 ---
 
@@ -314,6 +314,19 @@ Never trust limits sent by the frontend; clamp every numeric value on the server
 - **Blocked-request matching by host and port**: blocked-request correlation matches proxy decisions by host and port, so a request can be mislabeled if an earlier request to the same host and port was denied in the same visit window.
 - **Approximate timings**: `started_ms` and `duration_ms` are measured from when Playwright events reach Python and are approximate (not DevTools-precision); `size_bytes` may be `NULL` when unavailable.
 - **Public scanning remains disabled by default**: `ALLOW_PUBLIC_TARGETS` is off in config, tests, README examples, and future Docker files. The 6a wiring allows public targets only when both env vars are set, the URL passes full `url_policy`, and traffic runs through the proxy, but public use remains a release blocker until the Phase 6c container/network-level egress firewall rules exist.
+
+### Phase 6b responsible crawling, lifecycle, and retention
+
+- **Config:** `PER_HOST_DELAY_S = 0.25`, `ROBOTS_CHECK_TIMEOUT_MS = 5000`, `RETENTION_DAYS = 7`, and `RETENTION_CLEANUP_INTERVAL_S = 3600.0` in `backend/app/config.py`.
+- **Per-host throttling (`crawler.py`):** visits to the same hostname are spaced by `per_host_delay_s` between visit starts; waits are cancellation-aware via `cancel_event` and respect the total scan deadline. Tight remaining scan budgets skip the artificial delay so existing timeout bounds stay intact.
+- **robots.txt (`crawler.py` + `browser.py`):** `BrowserSession.fetch_robots_txt()` fetches each origin's `/robots.txt` in a transient page through the proxy and route guard with `SCANNER_USER_AGENT`; body content is capped and never persisted. Rules are cached per origin with `RobotFileParser`; disallowed URLs are stored as `pages.status="skipped"` with a visible warning (`robots.txt disallowed <redacted url>; page skipped.`). Fetch failures append a visible warning and continue; missing `robots.txt` (non-200) allows crawling without a warning. The final post-redirect URL is also checked.
+- **User-Agent:** Chromium context and robots requests use `SCANNER_USER_AGENT`; tests assert the header on fixture requests.
+- **Cleanup guarantee:** existing browser/proxy/lifecycle tests already verify page/context/browser/Playwright/proxy shutdown on success, navigation failure, timeout, mid-visit cancel, mid-scan exception, and cross-thread cancel. No Chromium descendants or proxy listening ports remain.
+- **Scan deletion (`api/scans.py` + `schemas.py`):** `DELETE /api/scans/{id}` returns `ScanDeleteResponse {scan_id, deleted}` and explicitly deletes child rows in FK-safe order (`edges`, `nodes`, `requests`, `pages`, `domains`, then `scans`). Unknown scans return `404 SCAN_NOT_FOUND`; `queued`/`running` scans return `409 SCAN_ACTIVE` (cancel before deleting).
+- **Retention (`api/scans.py` + `main.py`):** `purge_expired_scans(app, now=None, retention_days=RETENTION_DAYS)` deletes scans whose `finished_at or started_at` is older than the cutoff and removes all associated rows. `main.py` lifespan runs a startup sweep and starts `_retention_cleanup_loop` every `RETENTION_CLEANUP_INTERVAL_S` (cancelled on shutdown).
+- **Environment metadata (`browser.py` + `crawler.py` + `api/scans.py`):** `BrowserSession.browser_version` is captured after launch; `build_environment_metadata(browser_version)` returns `{browser, browser_version, scanner_user_agent, python_version, timestamp}` (UTC ISO-8601). Crawl sets it after browser start; background runner sets fallback metadata before gate/cancel/error paths. `/export` passes `environment_json` through, so seeded/legacy scans with `null` stay compatible.
+- **Export limitations (`api/results.py`):** updated to mention robots.txt warnings, per-host throttling, and identifying User-Agent.
+- **Tests (`backend/tests/test_hardening_6b.py`):** throttling timing, robots disallow warning + skipped row + UA assertion, missing robots no warning, environment capture on crawl, delete rules/cascade, retention purge with child rows, startup + periodic cleanup, and live scan `/export` environment/limitations.
 
 ### Phase 6a safety guarantees
 

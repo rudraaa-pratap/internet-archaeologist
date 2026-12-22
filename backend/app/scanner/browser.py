@@ -23,8 +23,11 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timezone
+import platform
 import time
-from urllib.parse import urlsplit
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from playwright.async_api import (
     Browser,
@@ -64,6 +67,18 @@ CHROMIUM_LAUNCH_ARGS: tuple[str, ...] = (
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
 )
 _BLOCK_REASON_VALUES = frozenset(reason.value for reason in BlockReason)
+ROBOTS_BODY_MAX_CHARS = 500_000
+
+
+def build_environment_metadata(browser_version: str | None = None) -> dict[str, Any]:
+    """Build exportable environment metadata (browser version, timestamp, scanner identity)."""
+    return {
+        "browser": "chromium" if browser_version else None,
+        "browser_version": browser_version,
+        "scanner_user_agent": SCANNER_USER_AGENT,
+        "python_version": platform.python_version(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @dataclass(frozen=True)
@@ -273,6 +288,7 @@ class BrowserSession:
         self.browser_closed: bool = False
         self.playwright_stopped: bool = False
         self.proxy_stopped: bool = False
+        self.browser_version: str | None = None
 
     @property
     def proxy(self) -> EgressProxy:
@@ -309,6 +325,7 @@ class BrowserSession:
                 proxy={"server": self._proxy.proxy_url},
                 args=list(self._launch_args),
             )
+            self.browser_version = self._browser.version
             self._context = await self._browser.new_context(
                 user_agent=self.user_agent,
                 service_workers="block",
@@ -494,6 +511,62 @@ class BrowserSession:
                 await collector.flush_ready_batches()
             if sleep_task in done:
                 break
+
+    async def fetch_robots_txt(
+        self,
+        base_url: str,
+        *,
+        timeout_ms: int = 5000,
+    ) -> tuple[int | None, str | None, str | None]:
+        """Fetch ``/robots.txt`` for an origin in a fresh page through the proxy/route guard.
+
+        Returns ``(status_code, body_text, error)``. The body is read transiently for
+        policy parsing and never persisted. Internal robots pages do not increment
+        ``pages_created`` or attach to request collectors.
+        """
+        if self._context is None:
+            return None, None, "BrowserSession must be started before fetching robots.txt."
+        try:
+            parsed = urlsplit(base_url)
+        except ValueError:
+            return None, None, "Malformed origin URL."
+        if not parsed.scheme or not parsed.netloc:
+            return None, None, "Malformed origin URL."
+        robots_url = urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
+        allowed, reason = await _validate_fixture_target(
+            robots_url,
+            allowed_hosts=self.allowed_hosts,
+            allowed_port=self.allowed_port,
+            resolver=self._resolver,
+        )
+        if not allowed:
+            return None, None, reason or "robots.txt URL blocked by safety gate."
+
+        clamped_timeout = _clamp_int(timeout_ms, 1, PAGE_TIMEOUT_MS_CAP)
+        page: Page | None = None
+        try:
+            page = await self._context.new_page()
+            response = await page.goto(robots_url, wait_until="load", timeout=clamped_timeout)
+            if response is None:
+                return None, None, "robots.txt navigation returned no response."
+            status_code = response.status
+            if status_code != 200:
+                return status_code, None, None
+            try:
+                body = await response.text()
+            except PlaywrightError as exc:
+                return status_code, None, str(exc)
+            return status_code, body[:ROBOTS_BODY_MAX_CHARS], None
+        except PlaywrightTimeoutError as exc:
+            return None, None, f"robots.txt request timed out: {exc}"
+        except PlaywrightError as exc:
+            return None, None, str(exc)
+        finally:
+            if page is not None:
+                try:
+                    await page.close()
+                except PlaywrightError:
+                    pass
 
     async def visit(
         self,

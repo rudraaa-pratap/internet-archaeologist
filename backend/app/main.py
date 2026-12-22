@@ -15,13 +15,26 @@ from app.api.results import router as results_router
 from app.api.scans import (
     ApiError,
     ScanCoordinator,
+    purge_expired_scans,
     recover_interrupted_scans,
     router as scans_router,
 )
-from app.config import is_public_targets_enabled
+from app.config import RETENTION_CLEANUP_INTERVAL_S, is_public_targets_enabled
 from app.db import init_db
 
 logger = logging.getLogger(__name__)
+
+
+async def _retention_cleanup_loop(application: FastAPI) -> None:
+    """Periodically remove scans older than RETENTION_DAYS."""
+    while True:
+        await asyncio.sleep(RETENTION_CLEANUP_INTERVAL_S)
+        try:
+            purge_expired_scans(application)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Expired-scan retention cleanup failed.")
 
 
 def _error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
@@ -43,10 +56,17 @@ def create_app(*, start_scans: bool = True) -> FastAPI:
             )
         if getattr(application.state, "session_factory", None) is None:
             init_db()
+        purge_expired_scans(application)
+        cleanup_task = asyncio.create_task(_retention_cleanup_loop(application))
         recover_interrupted_scans(application)
         try:
             yield
         finally:
+            cleanup_task.cancel()
+            try:
+                await cleanup_task
+            except asyncio.CancelledError:
+                pass
             coordinator: ScanCoordinator = application.state.scan_coordinator
             task = coordinator.active_task
             if task is not None and not task.done():

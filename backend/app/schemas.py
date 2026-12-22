@@ -124,6 +124,11 @@ class ScanCancelResponse(BaseModel):
     cancel_requested: bool
 
 
+class ScanDeleteResponse(BaseModel):
+    scan_id: str
+    deleted: bool
+
+
 class PageOut(BaseModel):
     id: int
     url: str

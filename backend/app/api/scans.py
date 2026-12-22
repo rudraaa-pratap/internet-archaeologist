@@ -6,10 +6,10 @@ import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.analysis.domains import domain_build_warnings
@@ -17,11 +17,12 @@ from app.analysis.graph_builder import graph_build_warnings
 from app.config import (
     MAX_CONCURRENT_SCANS,
     PUBLIC_TARGETS_SCAN_WARNING,
+    RETENTION_DAYS,
     is_public_targets_enabled,
 )
 from app.db import SessionLocal, get_db
-from app.models import Domain, Page, RequestRecord, Scan
-from app.scanner.browser import is_fixture_url_allowed
+from app.models import Domain, Edge, Node, Page, RequestRecord, Scan
+from app.scanner.browser import build_environment_metadata, is_fixture_url_allowed
 from app.scanner.crawler import CrawlResult, crawl
 from app.scanner.url_policy import validate_public_target_url, validate_target_url
 from app.schemas import (
@@ -29,6 +30,7 @@ from app.schemas import (
     ScanConfigOut,
     ScanCountersOut,
     ScanCreateResponse,
+    ScanDeleteResponse,
     ScanRequest,
     ScanStatusResponse,
     clamp_scan_config,
@@ -132,6 +134,41 @@ def open_app_db_session(app: FastAPI) -> Generator[Session, None, None]:
         db.close()
 
 
+def _delete_scan_rows(db: Session, scan_id: str) -> None:
+    """Delete a scan and all child rows in foreign-key-safe order."""
+    db.execute(delete(Edge).where(Edge.scan_id == scan_id))
+    db.execute(delete(Node).where(Node.scan_id == scan_id))
+    db.execute(delete(RequestRecord).where(RequestRecord.scan_id == scan_id))
+    db.execute(delete(Page).where(Page.scan_id == scan_id))
+    db.execute(delete(Domain).where(Domain.scan_id == scan_id))
+    db.execute(delete(Scan).where(Scan.id == scan_id))
+
+
+def purge_expired_scans(
+    app: FastAPI,
+    *,
+    now: datetime | None = None,
+    retention_days: int = RETENTION_DAYS,
+) -> int:
+    """Delete scans older than the retention window; returns the number removed."""
+    reference_now = _ensure_utc(now) if now is not None else datetime.now(timezone.utc)
+    cutoff = reference_now - timedelta(days=retention_days)
+    with open_app_db_session(app) as db:
+        scans = db.scalars(select(Scan)).all()
+        expired_ids: list[str] = []
+        for scan in scans:
+            timestamp = scan.finished_at or scan.started_at
+            if timestamp is None:
+                continue
+            if _ensure_utc(timestamp) < cutoff:
+                expired_ids.append(scan.id)
+        for scan_id in expired_ids:
+            _delete_scan_rows(db, scan_id)
+        if expired_ids:
+            db.commit()
+        return len(expired_ids)
+
+
 def recover_interrupted_scans(app: FastAPI) -> int:
     """Mark any scans left queued/running from a prior process as failed on startup."""
     now = datetime.now(timezone.utc)
@@ -180,6 +217,8 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 return
 
             _ensure_public_targets_warning(scan)
+            if scan.environment_json is None:
+                scan.environment_json = build_environment_metadata()
 
             if scan.cancel_requested or (cancel_event is not None and cancel_event.is_set()):
                 if scan.started_at is None:
@@ -410,6 +449,30 @@ def get_scan(scan_id: str, db: Session = Depends(get_db)) -> ScanStatusResponse:
         cancel_requested=scan.cancel_requested,
         error=scan.error,
     )
+
+
+@router.delete("/{scan_id}", response_model=ScanDeleteResponse)
+def delete_scan(
+    scan_id: str,
+    db: Session = Depends(get_db),
+) -> ScanDeleteResponse:
+    """Delete a terminal scan and all of its associated rows."""
+    scan = db.get(Scan, scan_id)
+    if scan is None:
+        raise ApiError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="SCAN_NOT_FOUND",
+            message=f"Scan '{scan_id}' was not found.",
+        )
+    if scan.status in ("queued", "running"):
+        raise ApiError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="SCAN_ACTIVE",
+            message="Cancel the scan before deleting it.",
+        )
+    _delete_scan_rows(db, scan_id)
+    db.commit()
+    return ScanDeleteResponse(scan_id=scan_id, deleted=True)
 
 
 @router.post("/{scan_id}/cancel", response_model=ScanCancelResponse)

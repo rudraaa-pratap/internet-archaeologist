@@ -42,9 +42,11 @@ EXPORT_LIMITATIONS = (
     "cookies, and auth headers are never stored; sensitive URL query values are "
     "redacted. Service workers and WebSockets are blocked, and non-proxied UDP/WebRTC "
     "is mitigated but not observed. Crawling is limited to in-scope pages within "
-    "max_pages/max_depth and page/scan timeouts, so unvisited links, cross-origin "
-    "pages, and browser background traffic are excluded. Technology fingerprinting, "
-    "API clustering, and performance waterfalls are not part of this MVP."
+    "max_pages/max_depth and page/scan timeouts, respects robots.txt as a visible "
+    "warning (disallowed pages are skipped), applies per-host throttling, and uses an "
+    "identifying User-Agent; unvisited links, cross-origin pages, and browser "
+    "background traffic are excluded. Technology fingerprinting, API clustering, and "
+    "performance waterfalls are not part of this MVP."
 )
 
 

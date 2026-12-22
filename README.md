@@ -137,7 +137,7 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 
 - `GET /api/scans/{id}/requests` — paginated (`limit` default `100`, max `500`; `offset` default `0`) requests ordered by `id ASC`, each including `page_url` and `page_title`. Filters are ANDed: `domain` (matches hostname or registrable domain), `resource_type`, `status_code`, and `page_id`. Response shape: `{scan_id, total, limit, offset, items}`.
 - `GET /api/scans/{id}/graph` — stored graph in `view=overview` (default) or `view=expanded&domain=<domain>`. Response shape: `{scan_id, status, view, domain, nodes, edges}`. Non-terminal scans return `200` with whatever graph is stored (often empty); unknown scans return `404 SCAN_NOT_FOUND`. Other errors are `400` with `INVALID_VIEW`, `DOMAIN_REQUIRED`, or `UNKNOWN_DOMAIN`.
-- `GET /api/scans/{id}/export` — full JSON export: redacted scan metadata (`id`, `start_url`, status, timestamps, `elapsed_ms`, error, cancellation flag, warnings), stored `config`, `environment` (`null` until Phase 6 browser-version capture), a static human-readable `limitations` statement, all `pages`, `requests`, `domains`, and the complete `graph` (all nodes and edges). It never exposes cookies, auth headers, or unredacted sensitive query values.
+- `GET /api/scans/{id}/export` — full JSON export: redacted scan metadata (`id`, `start_url`, status, timestamps, `elapsed_ms`, error, cancellation flag, warnings), stored `config`, `environment` (live scans record browser version, timestamp, and scanner identity; older/seeded scans may be `null`), a static human-readable `limitations` statement, all `pages`, `requests`, `domains`, and the complete `graph` (all nodes and edges). It never exposes cookies, auth headers, or unredacted sensitive query values.
 
 ### Graph vocabulary
 - **Nodes** are unique per scan by `stable_key`:
@@ -173,7 +173,7 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 - Service workers and WebSockets are blocked; non-proxied UDP/WebRTC is mitigated but assumed. Browser background traffic and closed-popup/pages beyond `max_pages`/`max_depth` are not recorded.
 - `started_ms`/`duration_ms` are approximate event-arrival timings and `size_bytes` may be `null`; blocked requests store `status_code: null`, `blocked: true`, and a fixed reason code.
 - Public scanning remains disabled by default (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate). Phase 6a wires the explicit opt-in env vars, full public URL policy, proxy enforcement, startup warning, and per-scan warning, but public use is a **release blocker** until the container/network-level egress rules in Part 6c exist.
-- The React dashboard, delete/retention automation, and Docker packaging are later phases of the MVP.
+- Scan deletion (`DELETE /api/scans/{id}`) and 7-day retention cleanup are implemented in Phase 6b. The React dashboard is Phase 5; Docker packaging and container/network egress rules are Phase 6c.
 
 ---
 
@@ -275,7 +275,7 @@ cd backend
 
 ---
 
-## Phase 6a: Safety Hardening (in progress)
+## Phase 6a: Safety Hardening
 
 - The egress proxy now tries each DNS-validated IP address in order without re-resolving, with a per-address connect timeout and an overall connect deadline. Refused requests still make zero upstream connections.
 - `backend/tests/test_safety_suite.py` covers loopback, private, link-local, cloud metadata, obfuscated IP, userinfo, redirect, DNS rebinding, IPv6, and sub-resource/form-POST SSRF cases through URL policy and the real browser/proxy path using injected test resolvers (no real internet).
@@ -286,3 +286,18 @@ cd backend
   ../.venv/bin/pytest -q tests/test_safety_suite.py
   ../.venv/bin/pytest -q
   ```
+
+## Phase 6b: Responsible Crawling, Lifecycle & Retention
+
+- **Per-host throttling:** page visits to the same host are spaced by `PER_HOST_DELAY_S` (`0.25s` by default) between visit starts, with cancellation and scan-budget awareness. Throttle sleeps are skipped when the remaining scan budget is too tight.
+- **robots.txt warning:** the crawler fetches each origin's `/robots.txt` through the browser session (proxy + route guard, identifying User-Agent), caches the rules per origin, and skips disallowed pages with a visible warning stored in `scan.warnings_json` (`robots.txt disallowed <url>; page skipped.`). Missing `robots.txt` (404) allows crawling without a warning; fetch failures add a visible warning and continue. The robots body is transient and never stored.
+- **Identifying User-Agent:** Chromium requests and the robots check use `SCANNER_USER_AGENT` (`InternetArchaeologist/0.1 ...`). Tests assert the header on fixture requests.
+- **Cleanup guarantee:** `BrowserSession` closes pages, context, browser, Playwright, and its egress proxy in `finally` blocks on success, navigation error, timeout, and cancellation; existing browser/proxy/lifecycle tests verify no Chromium descendants or listening proxy ports remain.
+- **Delete scan:** `DELETE /api/scans/{id}` returns `{"scan_id": "...", "deleted": true}` after deleting the scan and all child `pages`, `requests`, `domains`, `nodes`, and `edges` rows. Unknown scans return `404 SCAN_NOT_FOUND`; `queued`/`running` scans return `409 SCAN_ACTIVE` (cancel before deleting).
+- **Retention:** expired scans older than `RETENTION_DAYS` (`7`) — measured from `finished_at` or `started_at` — are purged at startup and by an hourly background cleanup loop (`RETENTION_CLEANUP_INTERVAL_S`), deleting all associated rows.
+- **Environment metadata:** live scans populate `scan.environment_json` with `browser`, `browser_version`, `scanner_user_agent`, `python_version`, and UTC `timestamp`, and `/export` passes it through. Seeded/legacy scans with `null` environment remain compatible.
+- **Tests:** `backend/tests/test_hardening_6b.py` covers throttling, robots allow/disallow/missing warnings, User-Agent, environment capture/export, delete rules/cascade, and retention startup + periodic cleanup. Run it with:
+  ```bash
+  ../.venv/bin/pytest -q tests/test_hardening_6b.py
+  ```
+- Docker packaging, non-root container setup, container/network-level egress firewall rules, and clean-machine verification remain Phase 6c. Public scanning remains off by default and release-blocked until then.

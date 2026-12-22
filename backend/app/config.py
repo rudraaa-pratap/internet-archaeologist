@@ -35,6 +35,9 @@ DOMAIN_BUILD_TIMEOUT_S = 5.0
 GRAPH_BUILD_TIMEOUT_S = 5.0
 MAX_CONCURRENT_SCANS = 1
 RETENTION_DAYS = 7
+RETENTION_CLEANUP_INTERVAL_S = 3600.0
+PER_HOST_DELAY_S = 0.25
+ROBOTS_CHECK_TIMEOUT_MS = 5000
 ALLOWED_SCHEMES = ("http", "https")
 SCANNER_USER_AGENT = (
     "InternetArchaeologist/0.1 (+https://github.com/rudraaa-pratap/internet-archaeologist; MVP-scanner)"
@@ -44,8 +47,8 @@ SCANNER_USER_AGENT = (
 FIXTURE_ALLOWED_HOSTS = ("127.0.0.1", "::1", "localhost")
 FIXTURE_ALLOWED_PORT = int(os.environ.get("FIXTURE_PORT", "8001"))
 
-# Public-target scanning gate (OFF by default; RELEASE BLOCKER until Phase 6 safety tests
-# and network-level egress rules pass — never enable in tests or relax fixture-only gates yet).
+# Public-target scanning gate (OFF by default; RELEASE BLOCKER until Phase 6c
+# container/network-level egress rules pass — never enable in tests or README examples).
 ALLOW_PUBLIC_TARGETS = False
 PUBLIC_TARGETS_CONFIRM_ENV = "CONFIRM_PUBLIC_TARGET_EGRESS"
 PUBLIC_TARGETS_CONFIRM_VALUE = "I_ACCEPT_PUBLIC_EGRESS_RISK"
