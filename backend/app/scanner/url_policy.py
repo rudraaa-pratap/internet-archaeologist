@@ -14,6 +14,7 @@ from app.config import (
     FIXTURE_ALLOWED_HOSTS,
     FIXTURE_ALLOWED_PORT,
     is_dev_allow_localhost,
+    is_public_targets_enabled,
 )
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -253,6 +254,7 @@ async def validate_target_url(
     allow_localhost: bool | None = None,
     allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
     allowed_port: int | None = None,
+    resolver: HostResolver | None = None,
 ) -> UrlPolicyResult:
     """Validate that a target URL is well-formed, uses http/https, and resolves only to allowed IPs."""
     if not isinstance(url, str) or not url:
@@ -308,6 +310,7 @@ async def validate_target_url(
         allow_localhost=allow_localhost,
         allowed_hosts=allowed_hosts,
         allowed_port=allowed_port,
+        resolver=resolver,
     )
     if not host_result.allowed:
         return UrlPolicyResult(
@@ -318,12 +321,53 @@ async def validate_target_url(
     return UrlPolicyResult(True, resolved_ips=host_result.resolved_ips)
 
 
+async def validate_public_target_url(
+    url: str,
+    *,
+    allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
+    resolver: HostResolver | None = None,
+) -> UrlPolicyResult:
+    """Validate a public target URL when public-target scanning is explicitly enabled.
+
+    Requires ``is_public_targets_enabled()`` (both env vars) and a full public URL
+    policy pass with localhost/fixture permissions disabled. Fixture hostnames are
+    never treated as public targets.
+    """
+    if not is_public_targets_enabled():
+        return UrlPolicyResult(
+            False,
+            "BLOCKED_TARGET",
+            "Public targets are disabled until explicitly enabled.",
+        )
+    try:
+        parsed = urlparse(url) if isinstance(url, str) else None
+    except ValueError:
+        parsed = None
+    if parsed is not None and parsed.hostname:
+        hostname = parsed.hostname.lower().rstrip(".")
+        allowed_host_set = {h.lower() for h in allowed_hosts}
+        if hostname in allowed_host_set:
+            return UrlPolicyResult(
+                False,
+                "BLOCKED_TARGET",
+                f"Fixture hostname '{hostname}' is not a public target.",
+            )
+    return await validate_target_url(
+        url,
+        allow_localhost=False,
+        allowed_hosts=allowed_hosts,
+        allowed_port=None,
+        resolver=resolver,
+    )
+
+
 async def is_safe_url(
     url: str,
     *,
     allow_localhost: bool | None = None,
     allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
     allowed_port: int | None = None,
+    resolver: HostResolver | None = None,
 ) -> bool:
     """Boolean convenience wrapper around validate_target_url."""
     result = await validate_target_url(
@@ -331,5 +375,6 @@ async def is_safe_url(
         allow_localhost=allow_localhost,
         allowed_hosts=allowed_hosts,
         allowed_port=allowed_port,
+        resolver=resolver,
     )
     return result.allowed

@@ -296,6 +296,113 @@ def test_dns_rebinding_resolves_once_and_pins_first_checked_ip(
     asyncio.run(_run())
 
 
+def test_proxy_connection_fallback_tries_each_validated_ip_without_reresolving() -> None:
+    async def _run() -> None:
+        listener = RecordingTcpListener(host="127.0.0.1", mode="http_ok", body=b"fallback-ok")
+        listen_port = await listener.start()
+        resolver_calls = 0
+
+        async def fallback_resolver(host: str, port: int) -> list[tuple]:
+            nonlocal resolver_calls
+            resolver_calls += 1
+            # 127.0.0.2 has no listener on this port -> connect fails, then 127.0.0.1 succeeds.
+            return _make_addrinfo(["127.0.0.2", "127.0.0.1"], port)
+
+        try:
+            async with EgressProxy(
+                allow_localhost=True,
+                allowed_hosts=("fallback.test",),
+                allowed_port=listen_port,
+                resolver=fallback_resolver,
+                connect_timeout_s=1.0,
+                connect_total_timeout_s=2.0,
+            ) as proxy:
+                assert proxy.port is not None
+                req = (
+                    f"GET http://fallback.test:{listen_port}/ HTTP/1.1\r\n"
+                    f"Host: fallback.test:{listen_port}\r\n\r\n"
+                ).encode("ascii")
+                status, _, body = await _send_raw_proxy_request(proxy.port, req)
+                assert status == 200
+                assert body == b"fallback-ok"
+                assert resolver_calls == 1
+                assert listener.connection_count == 1
+                assert len(proxy.decisions) == 1
+                assert proxy.decisions[0].allowed is True
+                assert proxy.decisions[0].resolved_ip == "127.0.0.1"
+        finally:
+            await listener.stop()
+
+    asyncio.run(_run())
+
+
+def test_proxy_connection_fallback_bounds_per_address_and_total_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.scanner.egress_proxy as egress_proxy_module
+
+    async def _run() -> None:
+        attempts: list[tuple[str, float]] = []
+
+        async def fake_connect(ip_str: str, port: int, *, timeout_s: float):
+            attempts.append((ip_str, timeout_s))
+            await asyncio.sleep(timeout_s)
+            raise TimeoutError("simulated connect timeout")
+
+        monkeypatch.setattr(egress_proxy_module, "_connect_pinned_ip", fake_connect)
+
+        async def resolver(host: str, port: int) -> list[tuple]:
+            return _make_addrinfo(["127.0.0.2", "127.0.0.3", "127.0.0.4"], port)
+
+        async with EgressProxy(
+            allow_localhost=True,
+            allowed_hosts=("timeout.test",),
+            allowed_port=8001,
+            resolver=resolver,
+            connect_timeout_s=0.05,
+            connect_total_timeout_s=0.12,
+        ) as proxy:
+            assert proxy.port is not None
+            req = (
+                b"GET http://timeout.test:8001/ HTTP/1.1\r\n"
+                b"Host: timeout.test:8001\r\n\r\n"
+            )
+            status, hdrs, _ = await _send_raw_proxy_request(proxy.port, req)
+            assert status == 502
+            assert hdrs["x-proxy-block-reason"] == BlockReason.UPSTREAM_CONNECT_FAILED.value
+            assert [ip for ip, _ in attempts] == ["127.0.0.2", "127.0.0.3", "127.0.0.4"]
+            assert all(timeout <= 0.05 + 1e-6 for _, timeout in attempts)
+            assert proxy.decisions[-1].allowed is False
+            assert proxy.decisions[-1].reason == BlockReason.UPSTREAM_CONNECT_FAILED.value
+
+    asyncio.run(_run())
+
+
+def test_proxy_refused_request_never_attempts_fallback_connections() -> None:
+    async def _run() -> None:
+        listener = RecordingTcpListener(host="127.0.0.1", mode="http_ok", body=b"never")
+        listen_port = await listener.start()
+
+        async def resolver(host: str, port: int) -> list[tuple]:
+            return _make_addrinfo(["127.0.0.1"], port)
+
+        try:
+            async with EgressProxy(allow_localhost=False, resolver=resolver) as proxy:
+                assert proxy.port is not None
+                req = (
+                    f"GET http://blocked.test:{listen_port}/ HTTP/1.1\r\n"
+                    f"Host: blocked.test:{listen_port}\r\n\r\n"
+                ).encode("ascii")
+                status, _, _ = await _send_raw_proxy_request(proxy.port, req)
+                assert status == 403
+                assert listener.connection_count == 0
+                assert all(not d.allowed for d in proxy.decisions)
+        finally:
+            await listener.stop()
+
+    asyncio.run(_run())
+
+
 def test_fixture_hostname_resolving_to_private_ip_is_rejected_by_real_policy() -> None:
     async def _run() -> None:
         async def evil_local_resolver(host: str, port: int) -> list[tuple]:

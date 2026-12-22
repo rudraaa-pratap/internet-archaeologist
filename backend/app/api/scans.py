@@ -14,12 +14,16 @@ from sqlalchemy.orm import Session
 
 from app.analysis.domains import domain_build_warnings
 from app.analysis.graph_builder import graph_build_warnings
-from app.config import MAX_CONCURRENT_SCANS
+from app.config import (
+    MAX_CONCURRENT_SCANS,
+    PUBLIC_TARGETS_SCAN_WARNING,
+    is_public_targets_enabled,
+)
 from app.db import SessionLocal, get_db
 from app.models import Domain, Page, RequestRecord, Scan
 from app.scanner.browser import is_fixture_url_allowed
 from app.scanner.crawler import CrawlResult, crawl
-from app.scanner.url_policy import validate_target_url
+from app.scanner.url_policy import validate_public_target_url, validate_target_url
 from app.schemas import (
     ScanCancelResponse,
     ScanConfigOut,
@@ -155,6 +159,15 @@ async def _build_derived_before_finalize(db: Session, scan: Scan) -> None:
         scan.warnings_json = existing
 
 
+def _ensure_public_targets_warning(scan: Scan) -> None:
+    if not is_public_targets_enabled():
+        return
+    existing = list(scan.warnings_json or [])
+    if PUBLIC_TARGETS_SCAN_WARNING not in existing:
+        existing.append(PUBLIC_TARGETS_SCAN_WARNING)
+        scan.warnings_json = existing
+
+
 async def run_scan_background(app: FastAPI, scan_id: str) -> None:
     """Execute a queued scan in its own DB session and always release the concurrency slot."""
     coordinator: ScanCoordinator = app.state.scan_coordinator
@@ -166,6 +179,8 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
             if scan is None:
                 return
 
+            _ensure_public_targets_warning(scan)
+
             if scan.cancel_requested or (cancel_event is not None and cancel_event.is_set()):
                 if scan.started_at is None:
                     scan.started_at = datetime.now(timezone.utc)
@@ -175,8 +190,15 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 db.commit()
                 return
 
-            allowed_fixture, _ = is_fixture_url_allowed(scan.start_url)
-            if not allowed_fixture:
+            resolver = getattr(app.state, "host_resolver", None)
+            allowed_target, _ = is_fixture_url_allowed(scan.start_url)
+            if not allowed_target and is_public_targets_enabled():
+                public_policy = await validate_public_target_url(
+                    scan.start_url,
+                    resolver=resolver,
+                )
+                allowed_target = public_policy.allowed
+            if not allowed_target:
                 now = datetime.now(timezone.utc)
                 if scan.started_at is None:
                     scan.started_at = now
@@ -204,6 +226,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 db,
                 should_cancel=_should_cancel,
                 cancel_event=cancel_event,
+                resolver=resolver,
             )
     except asyncio.CancelledError:
         with open_app_db_session(app) as err_db:
@@ -262,7 +285,8 @@ async def create_scan(
     db: Session = Depends(get_db),
 ) -> ScanCreateResponse:
     """Validate target URL and limits, acquire the concurrency slot, and start the scan."""
-    policy = await validate_target_url(payload.url)
+    resolver = getattr(request.app.state, "host_resolver", None)
+    policy = await validate_target_url(payload.url, resolver=resolver)
     if not policy.allowed:
         raise ApiError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -271,6 +295,8 @@ async def create_scan(
         )
 
     config, warnings = clamp_scan_config(payload)
+    if is_public_targets_enabled() and PUBLIC_TARGETS_SCAN_WARNING not in warnings:
+        warnings.append(PUBLIC_TARGETS_SCAN_WARNING)
     coordinator: ScanCoordinator = request.app.state.scan_coordinator
 
     slot_taken = False

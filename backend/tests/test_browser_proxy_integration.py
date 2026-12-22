@@ -256,11 +256,11 @@ def test_public_targets_flag_does_not_relax_fixture_gate_in_browser_or_crawler(
 
     async def _run() -> None:
         async with BrowserSession() as session:
-            res = await session.visit("https://example.com/")
+            res = await session.visit("http://10.0.0.1/")
             assert res.ok is False
             assert res.blocked is True
             assert res.navigation_error is not None
-            assert "fixture" in res.navigation_error.lower()
+            assert "globally" in res.navigation_error.lower() or "fixture" in res.navigation_error.lower()
 
     asyncio.run(_run())
 

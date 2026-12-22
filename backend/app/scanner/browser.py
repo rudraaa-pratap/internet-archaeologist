@@ -11,10 +11,12 @@ per-scan ``EgressProxy`` instance with:
 - a second-layer ``page.route("**/*")`` guard calling only ``route.continue_()`` or ``route.abort()``
 - a fresh ``Page`` per URL (closed in ``finally`` so listeners never carry over)
 
-SAFETY GATE (Pre-Phase 6):
-Even with ``EgressProxy`` wired to Chromium, the fixture-only scanner gate remains
-active in ``scans.py``, ``crawler.py``, and ``browser.py`` until Parts 3-4 and Phase 6
-safety tests pass.
+SAFETY GATE (Phase 6a):
+The fixture-only gate remains the default in ``scans.py``, ``crawler.py``, and
+``browser.py``. Public targets are allowed only when both ALLOW_PUBLIC_TARGETS
+environment variables are set, the URL passes the full public url_policy check,
+and traffic still runs through the local EgressProxy. Private/loopback targets
+are never relaxed by the public flag, and DEV_ALLOW_LOCALHOST rules are unchanged.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ from app.config import (
     PAGE_TIMEOUT_MS_CAP,
     SCANNER_USER_AGENT,
     SETTLE_TIME_MS_CAP,
+    is_public_targets_enabled,
 )
 from app.scanner import url_policy
 from app.scanner.collectors import PageRequestCollector, ROUTE_GUARD_BLOCKED_CODE
@@ -148,24 +151,75 @@ async def _validate_fixture_target(
     *,
     allowed_hosts: tuple[str, ...],
     allowed_port: int | None,
+    resolver: url_policy.HostResolver | None = None,
 ) -> tuple[bool, str | None]:
-    """Run both the strict fixture host/port gate and async url_policy checks."""
+    """Run the fixture gate, and allow public targets only when explicitly enabled."""
     allowed, reason = is_fixture_url_allowed(
         url,
         allowed_hosts=allowed_hosts,
         allowed_port=allowed_port,
     )
-    if not allowed:
-        return False, reason
+    if allowed:
+        policy = await url_policy.validate_target_url(
+            url,
+            allow_localhost=True,
+            allowed_hosts=allowed_hosts,
+            allowed_port=_resolve_fixture_port(allowed_port),
+            resolver=resolver,
+        )
+        if not policy.allowed:
+            return False, policy.message or "Target URL blocked by URL policy."
+        return True, None
 
-    policy = await url_policy.validate_target_url(
-        url,
-        allow_localhost=True,
-        allowed_hosts=allowed_hosts,
-        allowed_port=_resolve_fixture_port(allowed_port),
-    )
-    if not policy.allowed:
-        return False, policy.message or "Target URL blocked by URL policy."
+    if is_public_targets_enabled():
+        policy = await url_policy.validate_public_target_url(
+            url,
+            allowed_hosts=allowed_hosts,
+            resolver=resolver,
+        )
+        if policy.allowed:
+            return True, None
+        return False, policy.message or "Public target URL blocked by URL policy."
+
+    return False, reason
+
+
+def _is_public_route_candidate(
+    url: str,
+    *,
+    allowed_hosts: tuple[str, ...],
+) -> tuple[bool, str | None]:
+    """Synchronous route-guard pre-check for public mode; the proxy remains authoritative."""
+    try:
+        parsed = urlsplit(url)
+        explicit_port = parsed.port
+    except ValueError:
+        return False, "Malformed URL or port."
+    scheme = parsed.scheme.lower()
+    if scheme not in ALLOWED_SCHEMES:
+        return False, f"URL scheme '{scheme}' is not allowed; only http and https are permitted."
+    if parsed.username is not None or parsed.password is not None:
+        return False, "URLs containing username or password credentials are not allowed."
+    if not parsed.hostname:
+        return False, "URL must include a valid hostname."
+    if explicit_port is not None and not (1 <= explicit_port <= 65535):
+        return False, "URL port must be between 1 and 65535."
+
+    hostname = parsed.hostname.lower().rstrip(".")
+    if not hostname or "%" in hostname:
+        return False, "URL must include a valid hostname."
+    if hostname in {h.lower() for h in allowed_hosts}:
+        return False, f"Fixture host '{hostname}' is not allowed on this port."
+    if url_policy._is_obfuscated_ipv4(hostname):
+        return False, "Non-canonical or obfuscated IPv4 hostnames are not allowed."
+    literal_ip = url_policy._parse_ip_literal(hostname)
+    if literal_ip is not None:
+        ip_allowed, _, message = url_policy.is_ip_allowed_for_target(
+            literal_ip,
+            is_fixture_target=False,
+        )
+        if not ip_allowed:
+            return False, message or "Target IP is not globally routable."
     return True, None
 
 
@@ -182,6 +236,7 @@ class BrowserSession:
         proxy: EgressProxy | None = None,
         route_guard_enabled: bool = True,
         launch_args: tuple[str, ...] = CHROMIUM_LAUNCH_ARGS,
+        resolver: url_policy.HostResolver | None = None,
     ) -> None:
         self.allowed_hosts = allowed_hosts
         self.allowed_port = allowed_port
@@ -189,6 +244,7 @@ class BrowserSession:
         self.user_agent = user_agent
         self._route_guard_enabled = route_guard_enabled
         self._launch_args = tuple(launch_args)
+        self._resolver = resolver
 
         self._owns_proxy = proxy is None
         self._proxy: EgressProxy = (
@@ -200,6 +256,7 @@ class BrowserSession:
                 allow_localhost=None,
                 allowed_hosts=self.allowed_hosts,
                 allowed_port=_resolve_fixture_port(self.allowed_port),
+                resolver=resolver,
             )
         )
 
@@ -337,6 +394,11 @@ class BrowserSession:
             allowed_hosts=self.allowed_hosts,
             allowed_port=self.allowed_port,
         )
+        if not allowed and is_public_targets_enabled():
+            allowed, reason = _is_public_route_candidate(
+                req_url,
+                allowed_hosts=self.allowed_hosts,
+            )
         if not allowed:
             self._notify_collector_route_blocked(req, ROUTE_GUARD_BLOCKED_CODE)
             self._record_block(route, reason or f"Blocked non-fixture request: {req_url}")
@@ -452,6 +514,7 @@ class BrowserSession:
             url,
             allowed_hosts=self.allowed_hosts,
             allowed_port=self.allowed_port,
+            resolver=self._resolver,
         )
         if not allowed:
             return PageVisitResult(
@@ -489,11 +552,12 @@ class BrowserSession:
             )
 
             final_url = page.url
-            # Second layer: verify final post-redirect URL against the fixture safety gate.
-            final_allowed, final_reason = is_fixture_url_allowed(
+            # Second layer: verify final post-redirect URL against the target safety gate.
+            final_allowed, final_reason = await _validate_fixture_target(
                 final_url,
                 allowed_hosts=self.allowed_hosts,
                 allowed_port=self.allowed_port,
+                resolver=self._resolver,
             )
             if not final_allowed:
                 if collector is not None:
@@ -640,12 +704,14 @@ async def visit(
     settle_time_ms: int = DEFAULT_SETTLE_TIME_MS,
     allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
     allowed_port: int | None = None,
+    resolver: url_policy.HostResolver | None = None,
 ) -> PageVisitResult:
     """Visit a single URL in a fresh isolated BrowserSession and close everything in finally."""
     allowed, reason = await _validate_fixture_target(
         url,
         allowed_hosts=allowed_hosts,
         allowed_port=allowed_port,
+        resolver=resolver,
     )
     if not allowed:
         return PageVisitResult(
@@ -664,6 +730,7 @@ async def visit(
     async with BrowserSession(
         allowed_hosts=allowed_hosts,
         allowed_port=allowed_port,
+        resolver=resolver,
     ) as session:
         return await session.visit(
             url,

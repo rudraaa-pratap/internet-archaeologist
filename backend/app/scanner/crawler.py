@@ -36,8 +36,10 @@ from app.config import (
     MIN_PAGES,
     MIN_SETTLE_TIME_MS,
     PAGE_TIMEOUT_MS_CAP,
+    PUBLIC_TARGETS_SCAN_WARNING,
     SCAN_TOTAL_TIMEOUT_S,
     SETTLE_TIME_MS_CAP,
+    is_public_targets_enabled,
 )
 from app.models import Page, Scan
 from app.scanner import url_policy
@@ -134,6 +136,7 @@ async def crawl(
     allowed_port: int | None = None,
     max_requests_per_page: int = MAX_REQUESTS_PER_PAGE,
     request_batch_size: int = DEFAULT_REQUEST_BATCH_SIZE,
+    resolver: url_policy.HostResolver | None = None,
 ) -> CrawlResult:
     """Run a bounded breadth-first crawl for ``scan`` and persist ``pages`` rows.
 
@@ -160,6 +163,9 @@ async def crawl(
     )
 
     resolved_port = url_policy.FIXTURE_ALLOWED_PORT if allowed_port is None else allowed_port
+
+    if is_public_targets_enabled() and PUBLIC_TARGETS_SCAN_WARNING not in (scan.warnings_json or []):
+        _append_warning(scan, PUBLIC_TARGETS_SCAN_WARNING)
 
     scan.status = "running"
     if scan.started_at is None:
@@ -214,6 +220,7 @@ async def crawl(
             allow_localhost=allow_localhost,
             allowed_hosts=allowed_hosts,
             allowed_port=resolved_port,
+            resolver=resolver,
         )
         if not safe:
             seen.add(norm_key)
@@ -254,7 +261,11 @@ async def crawl(
     session = (
         browser_session
         if browser_session is not None
-        else BrowserSession(allowed_hosts=allowed_hosts, allowed_port=resolved_port)
+        else BrowserSession(
+            allowed_hosts=allowed_hosts,
+            allowed_port=resolved_port,
+            resolver=resolver,
+        )
     )
 
     async def _visit_cancellable(
@@ -366,6 +377,7 @@ async def crawl(
                     allow_localhost=allow_localhost,
                     allowed_hosts=allowed_hosts,
                     allowed_port=resolved_port,
+                    resolver=resolver,
                 )
                 if not safe_before:
                     _upsert_page(
@@ -501,6 +513,7 @@ async def crawl(
                         allow_localhost=allow_localhost,
                         allowed_hosts=allowed_hosts,
                         allowed_port=resolved_port,
+                        resolver=resolver,
                     )
 
                 if not final_in_scope or not final_safe:

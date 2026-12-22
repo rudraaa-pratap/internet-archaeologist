@@ -172,7 +172,7 @@ curl -s "http://127.0.0.1:8000/api/scans/$SCAN_ID/export" > "scan-$SCAN_ID.json"
 - Results are **observed only** from one browser session: no response bodies, cookies, or auth headers are stored, and sensitive query parameter values are redacted before persistence.
 - Service workers and WebSockets are blocked; non-proxied UDP/WebRTC is mitigated but assumed. Browser background traffic and closed-popup/pages beyond `max_pages`/`max_depth` are not recorded.
 - `started_ms`/`duration_ms` are approximate event-arrival timings and `size_bytes` may be `null`; blocked requests store `status_code: null`, `blocked: true`, and a fixed reason code.
-- Public scanning remains disabled (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate) until Phase 3 Parts 3–4 verification and the Phase 6 hardening/firewall tests pass.
+- Public scanning remains disabled by default (`ALLOW_PUBLIC_TARGETS` off, fixture-only safety gate). Phase 6a wires the explicit opt-in env vars, full public URL policy, proxy enforcement, startup warning, and per-scan warning, but public use is a **release blocker** until the container/network-level egress rules in Part 6c exist.
 - The React dashboard, delete/retention automation, and Docker packaging are later phases of the MVP.
 
 ---
@@ -218,7 +218,7 @@ Then use three terminals from the repository root:
 Open `http://localhost:5173` and scan the fixture URL `http://127.0.0.1:8001/`.
 
 - `DEV_ALLOW_LOCALHOST=true` permits only the configured fixture hosts (`127.0.0.1`, `localhost`, `::1`) on the fixture port (`8001` by default). Never enable it in production.
-- Public targets remain disabled. Submitting a valid public URL creates a scan that fails with `"Non-fixture targets are disabled until the egress proxy is implemented"`, shown in the progress panel; blocked/invalid targets return errors on the form.
+- Public targets remain disabled by default (`ALLOW_PUBLIC_TARGETS` off). Submitting a valid public URL creates a scan that fails with `"Non-fixture targets are disabled until the egress proxy is implemented"`, shown in the progress panel; blocked/invalid targets return errors on the form. The explicit public-target opt-in is wired in Phase 6a but is a release blocker until the Phase 6c container network rules exist; never enable it in README examples or Docker files.
 - The form sends URL, max pages (server cap 50) and max depth (server cap 3). Out-of-range integers are sent to the server so the real clamping warnings are displayed in the progress panel.
 - The progress panel polls `GET /api/scans/{id}` every 1.5 seconds, stops at `completed`/`cancelled`/`failed` and on unmount, and shows a Connection problem state with Retry if polling fails.
 
@@ -272,3 +272,17 @@ cd backend
 - 5a includes scaffolding, the typed API client for create/status/cancel, the scan form and the progress panel. 5b adds the Cytoscape graph view and graph API client. 5c adds the requests/pages API clients and the paginated, filterable request table. 5d adds request/edge selection and the evidence drawer backed by the existing scan export endpoint.
 - The current backend has no dedicated evidence lookup or single-request lookup route; the drawer reads the existing `/export` response once per scan. See `AGENTS.md` Phase 5 notes.
 - All scanned/backend text (titles, URLs, warnings, errors) is rendered as plain text only; scanned URLs are not clickable links and scan data is not stored in browser storage. The full rules are in `AGENTS.md` Section 3.
+
+---
+
+## Phase 6a: Safety Hardening (in progress)
+
+- The egress proxy now tries each DNS-validated IP address in order without re-resolving, with a per-address connect timeout and an overall connect deadline. Refused requests still make zero upstream connections.
+- `backend/tests/test_safety_suite.py` covers loopback, private, link-local, cloud metadata, obfuscated IP, userinfo, redirect, DNS rebinding, IPv6, and sub-resource/form-POST SSRF cases through URL policy and the real browser/proxy path using injected test resolvers (no real internet).
+- `ALLOW_PUBLIC_TARGETS` remains **off by default** in config, tests, README examples, and future Docker files. Public targets are allowed only when both `ALLOW_PUBLIC_TARGETS` and `CONFIRM_PUBLIC_TARGET_EGRESS` are set, the URL passes the full public URL policy, and traffic still runs through the proxy; private/loopback targets and `DEV_ALLOW_LOCALHOST` fixture rules are never relaxed. Enabling it logs a startup warning and adds `"public targets enabled"` to every scan.
+- **Release blocker:** public scanning must not be enabled until the container/network-level egress firewall rules in Part 6c exist. Docker packaging and network rules are not part of 6a.
+- Run the safety suite from `backend/`:
+  ```bash
+  ../.venv/bin/pytest -q tests/test_safety_suite.py
+  ../.venv/bin/pytest -q
+  ```

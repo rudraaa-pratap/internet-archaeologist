@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -17,7 +18,10 @@ from app.api.scans import (
     recover_interrupted_scans,
     router as scans_router,
 )
+from app.config import is_public_targets_enabled
 from app.db import init_db
+
+logger = logging.getLogger(__name__)
 
 
 def _error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
@@ -29,6 +33,14 @@ def create_app(*, start_scans: bool = True) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
+        if is_public_targets_enabled():
+            logger.warning(
+                "WARNING: PUBLIC TARGET SCANNING IS ENABLED (ALLOW_PUBLIC_TARGETS + "
+                "%s). All browser traffic still routes through the local filtering "
+                "egress proxy, but container/network egress firewall rules are a "
+                "release blocker before public use.",
+                "CONFIRM_PUBLIC_TARGET_EGRESS",
+            )
         if getattr(application.state, "session_factory", None) is None:
             init_db()
         recover_interrupted_scans(application)

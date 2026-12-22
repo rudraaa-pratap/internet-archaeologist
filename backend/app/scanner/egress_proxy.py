@@ -23,6 +23,7 @@ from app.scanner import url_policy
 
 DEFAULT_MAX_HEADER_BYTES = 65_536
 DEFAULT_CONNECT_TIMEOUT_S = 10.0
+DEFAULT_CONNECT_TOTAL_TIMEOUT_S = 15.0
 DEFAULT_IDLE_TIMEOUT_S = 30.0
 DEFAULT_MAX_TUNNEL_LIFETIME_S = 120.0
 DEFAULT_MAX_CONCURRENT_CONNECTIONS = 64
@@ -386,6 +387,37 @@ async def _connect_pinned_ip(
         raise
 
 
+async def _connect_any_validated_ip(
+    validated_ips: tuple[str, ...],
+    port: int,
+    *,
+    per_address_timeout_s: float,
+    total_timeout_s: float,
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, str]:
+    """Try each already-validated IP in order without re-resolving, within an overall bound."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(0.0, total_timeout_s)
+    last_error: Exception | None = None
+    for ip_str in validated_ips:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            break
+        attempt_timeout = min(max(0.001, per_address_timeout_s), remaining)
+        try:
+            reader, writer = await _connect_pinned_ip(
+                ip_str,
+                port,
+                timeout_s=attempt_timeout,
+            )
+            return reader, writer, ip_str
+        except (OSError, TimeoutError, asyncio.TimeoutError) as exc:
+            last_error = exc
+            continue
+    if last_error is not None:
+        raise last_error
+    raise TimeoutError("Overall connection deadline exceeded before any address could be tried.")
+
+
 class EgressProxy:
     """Local filtering IP-pinning HTTP/CONNECT egress proxy using asyncio only."""
 
@@ -401,6 +433,7 @@ class EgressProxy:
         resolver: url_policy.HostResolver | None = None,
         max_header_bytes: int = DEFAULT_MAX_HEADER_BYTES,
         connect_timeout_s: float = DEFAULT_CONNECT_TIMEOUT_S,
+        connect_total_timeout_s: float = DEFAULT_CONNECT_TOTAL_TIMEOUT_S,
         idle_timeout_s: float = DEFAULT_IDLE_TIMEOUT_S,
         max_tunnel_lifetime_s: float = DEFAULT_MAX_TUNNEL_LIFETIME_S,
         max_concurrent_connections: int = DEFAULT_MAX_CONCURRENT_CONNECTIONS,
@@ -418,6 +451,7 @@ class EgressProxy:
 
         self._max_header_bytes = max_header_bytes
         self._connect_timeout_s = connect_timeout_s
+        self._connect_total_timeout_s = connect_total_timeout_s
         self._idle_timeout_s = idle_timeout_s
         self._max_tunnel_lifetime_s = max_tunnel_lifetime_s
         self._max_concurrent_connections = max_concurrent_connections
@@ -854,12 +888,12 @@ class EgressProxy:
                 await _send_error_response(client_writer, 403, reason)
                 return
 
-            pinned_ip = host_policy.resolved_ips[0]
             try:
-                upstream_reader, upstream_writer = await _connect_pinned_ip(
-                    pinned_ip,
+                upstream_reader, upstream_writer, pinned_ip = await _connect_any_validated_ip(
+                    host_policy.resolved_ips,
                     parsed_target.port,
-                    timeout_s=self._connect_timeout_s,
+                    per_address_timeout_s=self._connect_timeout_s,
+                    total_timeout_s=self._connect_total_timeout_s,
                 )
             except (OSError, TimeoutError, asyncio.TimeoutError):
                 self._record_decision(
@@ -867,7 +901,7 @@ class EgressProxy:
                     method=method,
                     host=parsed_target.host,
                     port=parsed_target.port,
-                    resolved_ip=pinned_ip,
+                    resolved_ip=host_policy.resolved_ips[-1] if host_policy.resolved_ips else None,
                     reason=BlockReason.UPSTREAM_CONNECT_FAILED.value,
                 )
                 await _send_error_response(client_writer, 502, BlockReason.UPSTREAM_CONNECT_FAILED)

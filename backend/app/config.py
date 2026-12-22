@@ -49,6 +49,7 @@ FIXTURE_ALLOWED_PORT = int(os.environ.get("FIXTURE_PORT", "8001"))
 ALLOW_PUBLIC_TARGETS = False
 PUBLIC_TARGETS_CONFIRM_ENV = "CONFIRM_PUBLIC_TARGET_EGRESS"
 PUBLIC_TARGETS_CONFIRM_VALUE = "I_ACCEPT_PUBLIC_EGRESS_RISK"
+PUBLIC_TARGETS_SCAN_WARNING = "public targets enabled"
 
 
 def is_dev_allow_localhost() -> bool:
@@ -60,8 +61,9 @@ def is_dev_allow_localhost() -> bool:
 def is_public_targets_enabled() -> bool:
     """Return True only when ALLOW_PUBLIC_TARGETS and explicit confirmation env vars are both set.
 
-    RELEASE BLOCKER: Do not enable or relax the fixture-only scanner gate until
-    Phase 6 safety tests and container/network egress firewall rules pass.
+    RELEASE BLOCKER: Do not enable public scanning until container/network-level
+    egress firewall rules pass (Phase 6c). The scanner still enforces url_policy and
+    routes all browser traffic through the local filtering IP-pinning proxy.
     """
     raw_flag = os.environ.get("ALLOW_PUBLIC_TARGETS", "")
     flag_enabled = raw_flag.strip().lower() in {"1", "true", "yes", "on"}
