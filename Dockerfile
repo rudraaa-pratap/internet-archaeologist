@@ -20,9 +20,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SCANNER_CHROMIUM_CONTAINER_MODE=true \
     PYTHONPATH=/app/backend
 
+
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends iptables passwd \
+    && apt-get install -y --no-install-recommends iptables passwd libatomic1 \
     && rm -rf /var/lib/apt/lists/*
+
 
 WORKDIR /app
 
