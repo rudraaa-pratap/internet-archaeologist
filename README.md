@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Performance waterfalls, historical comparison, blast radius, and the AI assistant (post-MVP Phases 8–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below.
+- Historical comparison, blast radius, and the AI assistant (post-MVP Phases 9–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs are implemented; live progress streaming and performance UI follow in Parts 8b–8d.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -427,4 +427,26 @@ Run the frontend tests and production build from `frontend/`:
 ```bash
 npm test
 npm run build
+```
+
+---
+
+## Phase 8: Performance and live progress
+
+### Part 8a: Performance model, findings API, and waterfall API (implemented)
+- `backend/app/analysis/performance.py` derives page summaries and findings purely from stored `pages` and `requests` rows (no network, no schema change, no new dependencies).
+- Metric definitions are returned by the API so their limits are explicit:
+  - `started_ms`: approximate offset from the page visit start when the request event reached Python.
+  - `duration_ms`: approximate elapsed time to `requestfinished`/`requestfailed`; `null` for unfinished requests.
+  - `size_bytes`: Playwright-reported transferred response body plus response headers; `null` when unavailable.
+  - `wait_ms` and `download_ms`: not exposed by the captured Playwright request events; reported as unavailable and never estimated.
+  - `redirect_hops`: redirect links followed in a chain, derived from `redirected_from_id`.
+- Findings thresholds live in `backend/app/config.py` and are echoed in responses: top 10 slowest requests (`PERF_SLOWEST_LIMIT`), long redirect chains of at least 2 hops (`PERF_LONG_REDIRECT_MIN_HOPS`), large assets at or above 256 KiB (`PERF_LARGE_ASSET_BYTES`), and pages with at least 20 requests (`PERF_HIGH_REQUEST_COUNT_PER_PAGE`). Failures are categorized as `blocked`, `failed`, `unfinished`, or `http_error`.
+- `GET /api/scans/{id}/performance` returns `scan_id`, `status`, `available`, `metric_definitions`, `thresholds`, per-page summaries, and findings (`slowest_requests`, `failures`, `long_redirect_chains`, `large_assets`, `high_request_counts`). Non-terminal scans return `200` with empty pages/findings; unknown scans return `404 SCAN_NOT_FOUND`.
+- `GET /api/scans/{id}/pages/{page_id}/waterfall` returns the page, its stored requests ordered by `started_ms` (nulls last, then request id), and `timeline_end_ms`. Unknown scans return `404 SCAN_NOT_FOUND`; pages not belonging to the scan return `404 PAGE_NOT_FOUND`.
+- `GET /api/scans/{id}/export` now includes the same performance payload under `performance` and updated limitations describing approximate timings and unavailable wait/download phases.
+
+Run the Phase 8a tests from `backend/`:
+```bash
+python3 -m pytest -q tests/test_performance.py
 ```

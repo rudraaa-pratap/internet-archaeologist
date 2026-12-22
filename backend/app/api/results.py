@@ -18,6 +18,11 @@ from app.analysis.intelligence.categories import (
 )
 from app.analysis.intelligence.catalog import load_category_catalog
 from app.analysis.normalize import redact_url
+from app.analysis.performance import (
+    PerformanceReport,
+    RequestEvidence,
+    build_performance_report,
+)
 from app.api.scans import ApiError
 from app.db import get_db
 from app.models import (
@@ -36,15 +41,26 @@ from app.schemas import (
     DomainOut,
     ExportGraphOut,
     ExportIntelligenceOut,
+    ExportPerformanceOut,
     ExportScanMetaOut,
     GraphEdgeOut,
     GraphNodeOut,
     PageOut,
+    PagePerformanceSummaryOut,
+    PageWaterfallResponse,
+    PerformanceFailureOut,
+    PerformanceFindingsOut,
+    PerformanceHighRequestCountOut,
+    PerformanceMetricDefinitionOut,
+    PerformanceRedirectChainOut,
+    PerformanceRequestEvidenceOut,
+    PerformanceThresholdsOut,
     RequestOut,
     ScanExportResponse,
     ScanGraphResponse,
     ScanIntelligenceResponse,
     ScanPagesResponse,
+    ScanPerformanceResponse,
     ScanRequestsResponse,
     TechnologyDetectionOut,
     TechnologyEvidenceOut,
@@ -61,6 +77,8 @@ OVERVIEW_NODE_TYPES = {"page", "domain"}
 OVERVIEW_RELATIONS = {"PAGE_LINKS_TO", "DOMAIN_USED_BY_PAGE"}
 EXPANDED_RELATIONS = OVERVIEW_RELATIONS | {"PAGE_REQUESTED", "RESOURCE_HOSTED_ON"}
 
+TERMINAL_SCAN_STATUSES = {"completed", "cancelled", "failed"}
+
 EXPORT_LIMITATIONS = (
     "Observed-only raw results from a single isolated browser session: pages, requests, "
     "domains, and graph edges are stored observations. Technology detections, API "
@@ -75,7 +93,10 @@ EXPORT_LIMITATIONS = (
     "max_pages/max_depth and page/scan timeouts, respects robots.txt as a visible "
     "warning (disallowed pages are skipped), applies per-host throttling, and uses an "
     "identifying User-Agent; unvisited links, cross-origin pages, and browser "
-    "background traffic are excluded. Performance waterfalls are not included."
+    "background traffic are excluded. Performance findings and waterfalls are derived "
+    "from approximate stored request timings and sizes; wait/time-to-first-byte and "
+    "download-phase timings are not exposed by the browser capture and are not "
+    "estimated."
 )
 
 
@@ -127,6 +148,53 @@ def list_scan_pages(
             )
             for row in rows
         ],
+    )
+
+
+@router.get("/{scan_id}/pages/{page_id}/waterfall", response_model=PageWaterfallResponse)
+def get_page_waterfall(
+    scan_id: str,
+    page_id: int,
+    db: Session = Depends(get_db),
+) -> PageWaterfallResponse:
+    """Return one page's stored requests ordered for a waterfall view."""
+    scan = _get_scan_or_404(db, scan_id)
+    page = db.scalar(
+        select(Page).where(Page.id == page_id, Page.scan_id == scan_id)
+    )
+    if page is None:
+        raise ApiError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="PAGE_NOT_FOUND",
+            message=f"Page '{page_id}' was not found in scan '{scan_id}'.",
+        )
+
+    rows = db.scalars(
+        select(RequestRecord)
+        .where(
+            RequestRecord.scan_id == scan_id,
+            RequestRecord.page_id == page_id,
+        )
+        .order_by(
+            RequestRecord.started_ms.is_(None),
+            RequestRecord.started_ms.asc(),
+            RequestRecord.id.asc(),
+        )
+    ).all()
+
+    ends = [
+        float(row.started_ms) + float(row.duration_ms)
+        for row in rows
+        if row.started_ms is not None and row.duration_ms is not None
+    ]
+    timeline_end_ms = max(0.0, max(ends)) if ends else None
+
+    return PageWaterfallResponse(
+        scan_id=scan_id,
+        status=scan.status,
+        page=_page_out(page),
+        timeline_end_ms=timeline_end_ms,
+        requests=[_request_out(row, page.url, page.title) for row in rows],
     )
 
 
@@ -467,6 +535,132 @@ def _request_out(req: RequestRecord, page_url: str, page_title: str | None) -> R
     )
 
 
+def _performance_evidence_out(evidence: RequestEvidence) -> PerformanceRequestEvidenceOut:
+    return PerformanceRequestEvidenceOut(
+        request_id=evidence.request_id,
+        page_id=evidence.page_id,
+        url=evidence.url,
+        method=evidence.method,
+        resource_type=evidence.resource_type,
+        status_code=evidence.status_code,
+        started_ms=evidence.started_ms,
+        duration_ms=evidence.duration_ms,
+        size_bytes=evidence.size_bytes,
+        failed=evidence.failed,
+        blocked=evidence.blocked,
+        failure_text=evidence.failure_text,
+    )
+
+
+def _performance_report_out(report: PerformanceReport) -> ExportPerformanceOut:
+    return ExportPerformanceOut(
+        metric_definitions=[
+            PerformanceMetricDefinitionOut(
+                key=item.key,
+                label=item.label,
+                unit=item.unit,
+                available=item.available,
+                description=item.description,
+            )
+            for item in report.metric_definitions
+        ],
+        thresholds=PerformanceThresholdsOut(
+            slowest_limit=report.thresholds.slowest_limit,
+            long_redirect_min_hops=report.thresholds.long_redirect_min_hops,
+            large_asset_bytes=report.thresholds.large_asset_bytes,
+            high_request_count_per_page=report.thresholds.high_request_count_per_page,
+        ),
+        pages=[
+            PagePerformanceSummaryOut(
+                page_id=item.page_id,
+                url=item.url,
+                title=item.title,
+                depth=item.depth,
+                status=item.status,
+                request_count=item.request_count,
+                failed_count=item.failed_count,
+                blocked_count=item.blocked_count,
+                unfinished_count=item.unfinished_count,
+                http_error_count=item.http_error_count,
+                total_size_bytes=item.total_size_bytes,
+                max_duration_ms=item.max_duration_ms,
+                slowest_request_id=item.slowest_request_id,
+                largest_request_id=item.largest_request_id,
+            )
+            for item in report.pages
+        ],
+        findings=PerformanceFindingsOut(
+            slowest_requests=[
+                _performance_evidence_out(item)
+                for item in report.findings.slowest_requests
+            ],
+            failures=[
+                PerformanceFailureOut(
+                    category=item.category,
+                    **_performance_evidence_out(item.evidence).model_dump(),
+                )
+                for item in report.findings.failures
+            ],
+            long_redirect_chains=[
+                PerformanceRedirectChainOut(
+                    request_ids=list(item.request_ids),
+                    redirect_hops=item.redirect_hops,
+                    urls=list(item.urls),
+                    status_codes=list(item.status_codes),
+                    page_id=item.page_id,
+                    start_request_id=item.start_request_id,
+                    final_request_id=item.final_request_id,
+                )
+                for item in report.findings.long_redirect_chains
+            ],
+            large_assets=[
+                _performance_evidence_out(item)
+                for item in report.findings.large_assets
+            ],
+            high_request_counts=[
+                PerformanceHighRequestCountOut(
+                    page_id=item.page_id,
+                    url=item.url,
+                    title=item.title,
+                    status=item.status,
+                    request_count=item.request_count,
+                )
+                for item in report.findings.high_request_counts
+            ],
+        ),
+    )
+
+
+def _build_performance_out(
+    db: Session,
+    scan: Scan,
+    *,
+    page_rows: Sequence[Page] | None = None,
+    request_rows: Sequence[RequestRecord] | None = None,
+) -> ExportPerformanceOut:
+    """Build performance findings for terminal scans; non-terminal scans stay empty."""
+    if scan.status not in TERMINAL_SCAN_STATUSES:
+        return _performance_report_out(build_performance_report([], []))
+
+    pages = (
+        list(page_rows)
+        if page_rows is not None
+        else db.scalars(
+            select(Page).where(Page.scan_id == scan.id).order_by(Page.id.asc())
+        ).all()
+    )
+    requests = (
+        list(request_rows)
+        if request_rows is not None
+        else db.scalars(
+            select(RequestRecord)
+            .where(RequestRecord.scan_id == scan.id)
+            .order_by(RequestRecord.id.asc())
+        ).all()
+    )
+    return _performance_report_out(build_performance_report(pages, requests))
+
+
 def _node_out(node: Node) -> GraphNodeOut:
     return GraphNodeOut(
         id=node.id,
@@ -687,6 +881,22 @@ def get_scan_intelligence(
     )
 
 
+@router.get("/{scan_id}/performance", response_model=ScanPerformanceResponse)
+def get_scan_performance(
+    scan_id: str,
+    db: Session = Depends(get_db),
+) -> ScanPerformanceResponse:
+    """Return deterministic performance findings and metric definitions for a scan."""
+    scan = _get_scan_or_404(db, scan_id)
+    payload = _build_performance_out(db, scan)
+    return ScanPerformanceResponse(
+        scan_id=scan.id,
+        status=scan.status,
+        available=scan.status in TERMINAL_SCAN_STATUSES,
+        **payload.model_dump(),
+    )
+
+
 @router.get("/{scan_id}/export", response_model=ScanExportResponse)
 def export_scan(
     scan_id: str,
@@ -748,4 +958,10 @@ def export_scan(
             edges=[_edge_out(row) for row in edge_rows],
         ),
         intelligence=_build_export_intelligence(db, scan),
+        performance=_build_performance_out(
+            db,
+            scan,
+            page_rows=page_rows,
+            request_rows=[req for req, _, _ in request_rows],
+        ),
     )

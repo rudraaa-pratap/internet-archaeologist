@@ -312,6 +312,104 @@ class ScanIntelligenceResponse(ExportIntelligenceOut):
     status: str
 
 
+class PerformanceMetricDefinitionOut(BaseModel):
+    key: str
+    label: str
+    unit: str
+    available: bool
+    description: str
+
+
+class PerformanceThresholdsOut(BaseModel):
+    slowest_limit: int
+    long_redirect_min_hops: int
+    large_asset_bytes: int
+    high_request_count_per_page: int
+
+
+class PerformanceRequestEvidenceOut(BaseModel):
+    request_id: int
+    page_id: int
+    url: str
+    method: str
+    resource_type: str
+    status_code: int | None
+    started_ms: float | None
+    duration_ms: float | None
+    size_bytes: int | None
+    failed: bool
+    blocked: bool
+    failure_text: str | None
+
+
+class PerformanceFailureOut(PerformanceRequestEvidenceOut):
+    category: str
+
+
+class PerformanceRedirectChainOut(BaseModel):
+    request_ids: list[int]
+    redirect_hops: int
+    urls: list[str]
+    status_codes: list[int | None]
+    page_id: int
+    start_request_id: int
+    final_request_id: int
+
+
+class PerformanceHighRequestCountOut(BaseModel):
+    page_id: int
+    url: str
+    title: str | None
+    status: str
+    request_count: int
+
+
+class PerformanceFindingsOut(BaseModel):
+    slowest_requests: list[PerformanceRequestEvidenceOut]
+    failures: list[PerformanceFailureOut]
+    long_redirect_chains: list[PerformanceRedirectChainOut]
+    large_assets: list[PerformanceRequestEvidenceOut]
+    high_request_counts: list[PerformanceHighRequestCountOut]
+
+
+class PagePerformanceSummaryOut(BaseModel):
+    page_id: int
+    url: str
+    title: str | None
+    depth: int
+    status: str
+    request_count: int
+    failed_count: int
+    blocked_count: int
+    unfinished_count: int
+    http_error_count: int
+    total_size_bytes: int
+    max_duration_ms: float | None
+    slowest_request_id: int | None
+    largest_request_id: int | None
+
+
+class ExportPerformanceOut(BaseModel):
+    metric_definitions: list[PerformanceMetricDefinitionOut]
+    thresholds: PerformanceThresholdsOut
+    pages: list[PagePerformanceSummaryOut]
+    findings: PerformanceFindingsOut
+
+
+class ScanPerformanceResponse(ExportPerformanceOut):
+    scan_id: str
+    status: str
+    available: bool
+
+
+class PageWaterfallResponse(BaseModel):
+    scan_id: str
+    status: str
+    page: PageOut
+    timeline_end_ms: float | None
+    requests: list[RequestOut]
+
+
 class ScanExportResponse(BaseModel):
     scan: ExportScanMetaOut
     config: dict[str, Any]
@@ -322,3 +420,4 @@ class ScanExportResponse(BaseModel):
     domains: list[DomainOut]
     graph: ExportGraphOut
     intelligence: ExportIntelligenceOut
+    performance: ExportPerformanceOut

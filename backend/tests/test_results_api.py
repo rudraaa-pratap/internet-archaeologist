@@ -717,6 +717,7 @@ def test_export_fixture_scan_includes_config_environment_graph_and_limitations(
         "domains",
         "graph",
         "intelligence",
+        "performance",
     }
     assert set(body["scan"]) == {
         "id",
