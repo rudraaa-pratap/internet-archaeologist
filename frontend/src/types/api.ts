@@ -312,6 +312,106 @@ export interface ScanIntelligenceResponse extends ExportIntelligence {
   status: ScanStatus;
 }
 
+export interface PerformanceMetricDefinition {
+  key: string;
+  label: string;
+  unit: string;
+  available: boolean;
+  description: string;
+}
+
+export interface PerformanceThresholds {
+  slowest_limit: number;
+  long_redirect_min_hops: number;
+  large_asset_bytes: number;
+  high_request_count_per_page: number;
+}
+
+export interface PerformanceRequestEvidence {
+  request_id: number;
+  page_id: number;
+  url: string;
+  method: string;
+  resource_type: string;
+  status_code: number | null;
+  started_ms: number | null;
+  duration_ms: number | null;
+  size_bytes: number | null;
+  failed: boolean;
+  blocked: boolean;
+  failure_text: string | null;
+}
+
+export interface PerformanceFailure extends PerformanceRequestEvidence {
+  category: string;
+}
+
+export interface PerformanceRedirectChain {
+  request_ids: number[];
+  redirect_hops: number;
+  urls: string[];
+  status_codes: Array<number | null>;
+  page_id: number;
+  start_request_id: number;
+  final_request_id: number;
+}
+
+export interface PerformanceHighRequestCount {
+  page_id: number;
+  url: string;
+  title: string | null;
+  status: string;
+  request_count: number;
+}
+
+export interface PerformanceFindings {
+  slowest_requests: PerformanceRequestEvidence[];
+  failures: PerformanceFailure[];
+  long_redirect_chains: PerformanceRedirectChain[];
+  large_assets: PerformanceRequestEvidence[];
+  high_request_counts: PerformanceHighRequestCount[];
+}
+
+export interface PagePerformanceSummary {
+  page_id: number;
+  url: string;
+  title: string | null;
+  depth: number;
+  status: string;
+  request_count: number;
+  failed_count: number;
+  blocked_count: number;
+  unfinished_count: number;
+  http_error_count: number;
+  total_size_bytes: number;
+  max_duration_ms: number | null;
+  slowest_request_id: number | null;
+  largest_request_id: number | null;
+}
+
+export interface ExportPerformance {
+  metric_definitions: PerformanceMetricDefinition[];
+  thresholds: PerformanceThresholds;
+  pages: PagePerformanceSummary[];
+  findings: PerformanceFindings;
+}
+
+/** Mirror of backend ScanPerformanceResponse (`GET /api/scans/{scan_id}/performance`). */
+export interface ScanPerformanceResponse extends ExportPerformance {
+  scan_id: string;
+  status: ScanStatus;
+  available: boolean;
+}
+
+/** Mirror of backend PageWaterfallResponse (`GET /api/scans/{scan_id}/pages/{page_id}/waterfall`). */
+export interface PageWaterfallResponse {
+  scan_id: string;
+  status: ScanStatus;
+  page: ScanPage;
+  timeline_end_ms: number | null;
+  requests: CapturedRequest[];
+}
+
 /** Mirror of backend ScanExportResponse (`GET /api/scans/{scan_id}/export`). */
 export interface ScanExportResponse {
   scan: ExportScanMeta;
@@ -323,4 +423,5 @@ export interface ScanExportResponse {
   domains: ExportDomain[];
   graph: ExportGraph;
   intelligence: ExportIntelligence;
+  performance: ExportPerformance;
 }

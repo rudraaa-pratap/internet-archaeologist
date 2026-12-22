@@ -27,6 +27,7 @@ const ERROR_TITLES: Record<string, string> = {
   INVALID_VIEW: 'Invalid graph view',
   DOMAIN_REQUIRED: 'Domain required',
   UNKNOWN_DOMAIN: 'Unknown domain',
+  PAGE_NOT_FOUND: 'Page not found',
 };
 
 export function errorTitle(code: string): string {

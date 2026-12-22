@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Historical comparison, blast radius, and the AI assistant (post-MVP Phases 9–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs are implemented; live progress streaming and performance UI follow in Parts 8b–8d.
+- Historical comparison, blast radius, and the AI assistant (post-MVP Phases 9–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs plus the 8b dashboard performance and waterfall UI are implemented; live progress streaming and remaining performance UI follow in Parts 8c–8d.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -449,4 +449,24 @@ npm run build
 Run the Phase 8a tests from `backend/`:
 ```bash
 python3 -m pytest -q tests/test_performance.py
+```
+
+### Part 8b: Performance and waterfall UI (implemented)
+- Added hand-written API types for performance findings, metric definitions, thresholds, page summaries, and page waterfalls, plus `getScanPerformance` and `getPageWaterfall` in `frontend/src/api/performance.ts`.
+- Added the **Performance** dashboard panel:
+  - fetches `GET /api/scans/{id}/performance` only for terminal scans with loading, empty/unavailable, error/retry, and abort cleanup states;
+  - shows explicit metric definitions and availability, marking `wait_ms`/TTFB and `download_ms` as unavailable rather than estimated, plus the echoed thresholds;
+  - shows per-page summaries with request/failure/blocked/unfinished/HTTP-error counts, total size, max duration, and an **Inspect** waterfall action;
+  - lists slowest requests, categorized failures, long redirect chains, large assets, and high-request-count pages, with click-through to the existing request evidence drawer.
+- Added the **Waterfall** dashboard panel:
+  - waits for a terminal scan and a page selected from Performance;
+  - fetches `GET /api/scans/{id}/pages/{page_id}/waterfall`, showing loading, empty, and error/retry states;
+  - renders the page's stored requests in API order with status, method/type, redacted URL, timing bars derived from approximate start/duration, start/duration/size, and request evidence buttons;
+  - uses `aria-hidden` decorative bars and renders all scanned/backend values as plain text with no anchors, HTML, `title` attributes, or browser storage.
+- `DashboardPage` wires Performance and Waterfall panels into the shared evidence selection state and resets the selected waterfall page when the active scan changes. `PAGE_NOT_FOUND` maps to a readable error title.
+
+Run the Phase 8b frontend tests and production build from `frontend/`:
+```bash
+npm test
+npm run build
 ```

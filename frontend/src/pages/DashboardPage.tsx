@@ -4,8 +4,10 @@ import { isAbortError } from '../api/guards';
 import { createScan } from '../api/scans';
 import { EvidenceDrawer } from '../components/EvidenceDrawer';
 import { IntelligencePanel } from '../components/IntelligencePanel';
+import { PerformancePanel } from '../components/PerformancePanel';
 import { ProgressPanel } from '../components/ProgressPanel';
 import { ScanForm } from '../components/ScanForm';
+import { WaterfallPanel } from '../components/WaterfallPanel';
 import { isActiveStatus } from '../components/polling';
 import { useScanPolling } from '../components/useScanPolling';
 import type { EvidenceSelection } from '../components/evidenceModel';
@@ -25,6 +27,7 @@ export function DashboardPage() {
   const [createError, setCreateError] = useState<ApiError | null>(null);
   const createController = useRef<AbortController | null>(null);
   const [evidenceSelection, setEvidenceSelection] = useState<EvidenceSelection | null>(null);
+  const [waterfallPageId, setWaterfallPageId] = useState<number | null>(null);
   const activeScanId = activeScan?.scanId ?? null;
 
   useEffect(() => {
@@ -36,6 +39,7 @@ export function DashboardPage() {
 
   useEffect(() => {
     setEvidenceSelection(null);
+    setWaterfallPageId(null);
   }, [activeScanId]);
 
   const polling = useScanPolling(activeScan?.scanId ?? null);
@@ -116,6 +120,32 @@ export function DashboardPage() {
           selectedSelection={evidenceSelection}
           onSelectTechnology={(ruleId) => setEvidenceSelection({ kind: 'technology', ruleId })}
           onSelectCategory={(ruleId) => setEvidenceSelection({ kind: 'category', ruleId })}
+        />
+
+        <PerformancePanel
+          key={`performance-${activeScan?.scanId ?? 'no-scan'}`}
+          scanId={activeScan?.scanId ?? null}
+          scanStatus={scan?.status ?? null}
+          selectedRequestId={
+            evidenceSelection?.kind === 'request' ? evidenceSelection.requestId : null
+          }
+          onSelectRequest={(requestId) =>
+            setEvidenceSelection({ kind: 'request', requestId })
+          }
+          onInspectPage={(pageId) => setWaterfallPageId(pageId)}
+        />
+
+        <WaterfallPanel
+          key={`waterfall-${activeScan?.scanId ?? 'no-scan'}`}
+          scanId={activeScan?.scanId ?? null}
+          scanStatus={scan?.status ?? null}
+          pageId={waterfallPageId}
+          selectedRequestId={
+            evidenceSelection?.kind === 'request' ? evidenceSelection.requestId : null
+          }
+          onSelectRequest={(requestId) =>
+            setEvidenceSelection({ kind: 'request', requestId })
+          }
         />
 
         <GraphView

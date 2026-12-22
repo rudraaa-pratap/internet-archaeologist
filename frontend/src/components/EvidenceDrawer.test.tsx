@@ -175,6 +175,23 @@ const exportData: ScanExportResponse = {
     categories: [analyticsCategory],
     unclassified: [],
   },
+  performance: {
+    metric_definitions: [],
+    thresholds: {
+      slowest_limit: 10,
+      long_redirect_min_hops: 2,
+      large_asset_bytes: 262144,
+      high_request_count_per_page: 20,
+    },
+    pages: [],
+    findings: {
+      slowest_requests: [],
+      failures: [],
+      long_redirect_chains: [],
+      large_assets: [],
+      high_request_counts: [],
+    },
+  },
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
