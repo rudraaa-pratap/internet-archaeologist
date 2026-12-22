@@ -716,6 +716,7 @@ def test_export_fixture_scan_includes_config_environment_graph_and_limitations(
         "requests",
         "domains",
         "graph",
+        "intelligence",
     }
     assert set(body["scan"]) == {
         "id",
@@ -743,6 +744,8 @@ def test_export_fixture_scan_includes_config_environment_graph_and_limitations(
     assert isinstance(limitations, str) and len(limitations) > 40
     for phrase in (
         "Observed-only",
+        "inferred interpretations",
+        "Only allowlisted response headers and DOM markers are retained",
         "Response bodies",
         "Service workers and WebSockets are blocked",
         "max_pages/max_depth",
@@ -801,6 +804,23 @@ def test_export_fixture_scan_includes_config_environment_graph_and_limitations(
         {"nodes": golden["nodes"], "edges": golden["edges"]}, GOLDEN_PORT
     )
     assert canonical == golden_canonical
+
+    intelligence = body["intelligence"]
+    assert set(intelligence) == {
+        "technology_catalog_versions",
+        "category_catalog_version",
+        "technologies",
+        "api_patterns",
+        "categories",
+        "unclassified",
+    }
+    assert intelligence["technology_catalog_versions"] == []
+    assert intelligence["technologies"] == []
+    assert len(intelligence["api_patterns"]) == 1
+    assert intelligence["api_patterns"][0]["host"] == "127.0.0.1"
+    assert intelligence["api_patterns"][0]["path_pattern"] == "/api/mock-data"
+    assert intelligence["categories"] == []
+    assert [item["hostname"] for item in intelligence["unclassified"]] == ["localhost"]
 
     unknown = requests.get(
         f"{base_url}/api/scans/does-not-exist/export", timeout=2.0
@@ -929,5 +949,9 @@ def test_export_never_leaks_secrets_and_redacts_start_url(
     assert queued_body["requests"] == []
     assert queued_body["domains"] == []
     assert queued_body["graph"] == {"nodes": [], "edges": []}
+    assert queued_body["intelligence"]["technologies"] == []
+    assert queued_body["intelligence"]["api_patterns"] == []
+    assert queued_body["intelligence"]["categories"] == []
+    assert queued_body["intelligence"]["unclassified"] == []
     assert isinstance(queued_body["limitations"], str)
     assert secret not in json.dumps(queued_body)

@@ -2,20 +2,40 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.analysis.graph_builder import extract_hostname
+from app.analysis.intelligence.api_patterns import ApiPatternCluster, cluster_api_requests
+from app.analysis.intelligence.categories import (
+    ThirdPartyCategoryResult,
+    classify_third_party_categories,
+)
+from app.analysis.intelligence.catalog import load_category_catalog
 from app.analysis.normalize import redact_url
 from app.api.scans import ApiError
 from app.db import get_db
-from app.models import Domain, Edge, Node, Page, RequestRecord, Scan
+from app.models import (
+    Domain,
+    Edge,
+    Node,
+    Page,
+    RequestRecord,
+    Scan,
+    TechnologyDetectionRecord,
+)
 from app.schemas import (
+    ApiPatternClusterOut,
+    ApiStatusCountOut,
+    CategoryDomainEvidenceOut,
     DomainOut,
     ExportGraphOut,
+    ExportIntelligenceOut,
     ExportScanMetaOut,
     GraphEdgeOut,
     GraphNodeOut,
@@ -23,8 +43,13 @@ from app.schemas import (
     RequestOut,
     ScanExportResponse,
     ScanGraphResponse,
+    ScanIntelligenceResponse,
     ScanPagesResponse,
     ScanRequestsResponse,
+    TechnologyDetectionOut,
+    TechnologyEvidenceOut,
+    ThirdPartyCategoryOut,
+    UnclassifiedThirdPartyDomainOut,
 )
 
 router = APIRouter(prefix="/api/scans", tags=["results"])
@@ -37,16 +62,20 @@ OVERVIEW_RELATIONS = {"PAGE_LINKS_TO", "DOMAIN_USED_BY_PAGE"}
 EXPANDED_RELATIONS = OVERVIEW_RELATIONS | {"PAGE_REQUESTED", "RESOURCE_HOSTED_ON"}
 
 EXPORT_LIMITATIONS = (
-    "Observed-only results from a single isolated browser session: nothing is inferred "
-    "beyond stored page, request, domain, and graph observations. Response bodies, "
-    "cookies, and auth headers are never stored; sensitive URL query values are "
-    "redacted. Service workers and WebSockets are blocked, and non-proxied UDP/WebRTC "
-    "is mitigated but not observed. Crawling is limited to in-scope pages within "
+    "Observed-only raw results from a single isolated browser session: pages, requests, "
+    "domains, and graph edges are stored observations. Technology detections, API "
+    "pattern clusters, and third-party categories are inferred interpretations of those "
+    "observations and can be incomplete; a category match does not establish that data "
+    "was transmitted or that a service is safe or unsafe. Only allowlisted response "
+    "headers and DOM markers are retained. Response bodies, cookies, and auth headers "
+    "are never stored; arbitrary headers are never retained; sensitive URL query values "
+    "are redacted. "
+    "Service workers and WebSockets are blocked, and non-proxied UDP/WebRTC is "
+    "mitigated but not observed. Crawling is limited to in-scope pages within "
     "max_pages/max_depth and page/scan timeouts, respects robots.txt as a visible "
     "warning (disallowed pages are skipped), applies per-host throttling, and uses an "
     "identifying User-Agent; unvisited links, cross-origin pages, and browser "
-    "background traffic are excluded. Technology fingerprinting, API clustering, and "
-    "performance waterfalls are not part of this MVP."
+    "background traffic are excluded. Performance waterfalls are not included."
 )
 
 
@@ -460,6 +489,204 @@ def _edge_out(edge: Edge) -> GraphEdgeOut:
     )
 
 
+def _optional_int(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _optional_str(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _technology_evidence_out(raw: Any) -> TechnologyEvidenceOut:
+    data = raw if isinstance(raw, Mapping) else {}
+    return TechnologyEvidenceOut(
+        kind=_optional_str(data.get("kind")) or "",
+        page_id=_optional_int(data.get("page_id")),
+        request_id=_optional_int(data.get("request_id")),
+        field=_optional_str(data.get("field")),
+        observed_value=_optional_str(data.get("observed_value")) or "",
+        matched_pattern=_optional_str(data.get("matched_pattern")) or "",
+    )
+
+
+def _technology_detection_out(row: TechnologyDetectionRecord) -> TechnologyDetectionOut:
+    raw_evidence = row.evidence_json if isinstance(row.evidence_json, list) else []
+    evidence = [
+        _technology_evidence_out(item)
+        for item in raw_evidence
+        if isinstance(item, Mapping)
+    ]
+    return TechnologyDetectionOut(
+        rule_id=row.rule_id,
+        rule_version=row.rule_version,
+        name=row.name,
+        category=row.category,
+        description=row.description or "",
+        confidence=row.confidence,
+        interpretation=row.interpretation,
+        evidence_total=(
+            row.evidence_total
+            if isinstance(row.evidence_total, int) and not isinstance(row.evidence_total, bool)
+            else len(evidence)
+        ),
+        evidence=evidence,
+    )
+
+
+def _content_types_by_request(
+    requests: Sequence[RequestRecord],
+) -> dict[int, Any]:
+    content_types: dict[int, Any] = {}
+    for req in requests:
+        headers = req.safe_headers_json
+        if not isinstance(headers, Mapping):
+            continue
+        for raw_name, value in headers.items():
+            if not isinstance(raw_name, str):
+                continue
+            if raw_name.strip().lower() != "content-type":
+                continue
+            if value is not None:
+                content_types[req.id] = value
+            break
+    return content_types
+
+
+def _api_pattern_out(cluster: ApiPatternCluster) -> ApiPatternClusterOut:
+    return ApiPatternClusterOut(
+        host=cluster.host,
+        path_pattern=cluster.path_pattern,
+        interpretation=cluster.interpretation,
+        request_count=cluster.request_count,
+        request_ids=list(cluster.request_ids),
+        methods=list(cluster.methods),
+        page_ids=list(cluster.page_ids),
+        status_counts=[
+            ApiStatusCountOut(status_code=code, count=count)
+            for code, count in cluster.status_counts
+        ],
+        content_types=list(cluster.content_types),
+        sample_urls=list(cluster.sample_urls),
+        unique_url_count=cluster.unique_url_count,
+        duration_ms_count=cluster.duration_ms_count,
+        duration_ms_total=cluster.duration_ms_total,
+        duration_ms_min=cluster.duration_ms_min,
+        duration_ms_max=cluster.duration_ms_max,
+    )
+
+
+def _category_outputs(
+    result: ThirdPartyCategoryResult,
+) -> tuple[list[ThirdPartyCategoryOut], list[UnclassifiedThirdPartyDomainOut]]:
+    categories = [
+        ThirdPartyCategoryOut(
+            category=category.category,
+            description=category.description,
+            rule_id=category.rule_id,
+            rule_version=category.rule_version,
+            confidence=category.confidence,
+            interpretation=category.interpretation,
+            domains=[
+                CategoryDomainEvidenceOut(
+                    hostname=item.hostname,
+                    registrable_domain=item.registrable_domain,
+                    matched_domain=item.matched_domain,
+                    page_ids=list(item.page_ids),
+                    request_ids=list(item.request_ids),
+                )
+                for item in category.domains
+            ],
+            page_ids=list(category.page_ids),
+            request_count=category.request_count,
+        )
+        for category in result.categories
+    ]
+    unclassified = [
+        UnclassifiedThirdPartyDomainOut(
+            hostname=item.hostname,
+            registrable_domain=item.registrable_domain,
+            page_ids=list(item.page_ids),
+            request_ids=list(item.request_ids),
+            interpretation=item.interpretation,
+            note=item.note,
+        )
+        for item in result.unclassified
+    ]
+    return categories, unclassified
+
+
+def _build_export_intelligence(db: Session, scan: Scan) -> ExportIntelligenceOut:
+    scan_id = scan.id
+    detection_rows = db.scalars(
+        select(TechnologyDetectionRecord)
+        .where(TechnologyDetectionRecord.scan_id == scan_id)
+        .order_by(TechnologyDetectionRecord.id.asc())
+    ).all()
+    request_rows = db.scalars(
+        select(RequestRecord)
+        .where(RequestRecord.scan_id == scan_id)
+        .order_by(RequestRecord.id.asc())
+    ).all()
+    domain_rows = db.scalars(
+        select(Domain)
+        .where(Domain.scan_id == scan_id)
+        .order_by(Domain.id.asc())
+    ).all()
+
+    technologies = [
+        _technology_detection_out(row) for row in detection_rows
+    ]
+    technologies.sort(key=lambda item: (item.name.casefold(), item.rule_id))
+    technology_catalog_versions = sorted(
+        {
+            row.rule_version
+            for row in detection_rows
+            if isinstance(row.rule_version, str) and row.rule_version
+        }
+    )
+
+    clusters = cluster_api_requests(
+        request_rows,
+        content_types_by_request=_content_types_by_request(request_rows),
+    )
+    api_patterns = [_api_pattern_out(cluster) for cluster in clusters]
+
+    category_catalog = load_category_catalog()
+    category_result = classify_third_party_categories(
+        scan,
+        request_rows,
+        domain_rows,
+        category_catalog,
+    )
+    categories, unclassified = _category_outputs(category_result)
+
+    return ExportIntelligenceOut(
+        technology_catalog_versions=technology_catalog_versions,
+        category_catalog_version=category_catalog.version,
+        technologies=technologies,
+        api_patterns=api_patterns,
+        categories=categories,
+        unclassified=unclassified,
+    )
+
+
+@router.get("/{scan_id}/intelligence", response_model=ScanIntelligenceResponse)
+def get_scan_intelligence(
+    scan_id: str,
+    db: Session = Depends(get_db),
+) -> ScanIntelligenceResponse:
+    """Return inferred technologies, API patterns, and third-party categories with evidence."""
+    scan = _get_scan_or_404(db, scan_id)
+    payload = _build_export_intelligence(db, scan)
+    return ScanIntelligenceResponse(
+        scan_id=scan.id,
+        status=scan.status,
+        **payload.model_dump(),
+    )
+
+
 @router.get("/{scan_id}/export", response_model=ScanExportResponse)
 def export_scan(
     scan_id: str,
@@ -520,4 +747,5 @@ def export_scan(
             nodes=[_node_out(row) for row in node_rows],
             edges=[_edge_out(row) for row in edge_rows],
         ),
+        intelligence=_build_export_intelligence(db, scan),
     )

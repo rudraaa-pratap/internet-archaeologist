@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Technology fingerprinting, API pattern clustering, and performance waterfalls (post-MVP Phases 7–10).
+- Performance waterfalls, historical comparison, blast radius, and the AI assistant (post-MVP Phases 8–10). Phase 7 technology fingerprinting, API pattern clustering, and third-party categories are inferred from stored observations by the backend; the Phase 7 frontend surface is still pending.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -295,7 +295,7 @@ cd backend
 - **robots.txt warning:** the crawler fetches each origin's `/robots.txt` through the browser session (proxy + route guard, identifying User-Agent), caches the rules per origin, and skips disallowed pages with a visible warning stored in `scan.warnings_json` (`robots.txt disallowed <url>; page skipped.`). Missing `robots.txt` (404) allows crawling without a warning; fetch failures add a visible warning and continue. The robots body is transient and never stored.
 - **Identifying User-Agent:** Chromium requests and the robots check use `SCANNER_USER_AGENT` (`InternetArchaeologist/0.1 ...`). Tests assert the header on fixture requests.
 - **Cleanup guarantee:** `BrowserSession` closes pages, context, browser, Playwright, and its egress proxy in `finally` blocks on success, navigation error, timeout, and cancellation; existing browser/proxy/lifecycle tests verify no Chromium descendants or listening proxy ports remain.
-- **Delete scan:** `DELETE /api/scans/{id}` returns `{"scan_id": "...", "deleted": true}` after deleting the scan and all child `pages`, `requests`, `domains`, `nodes`, and `edges` rows. Unknown scans return `404 SCAN_NOT_FOUND`; `queued`/`running` scans return `409 SCAN_ACTIVE` (cancel before deleting).
+- **Delete scan:** `DELETE /api/scans/{id}` returns `{"scan_id": "...", "deleted": true}` after deleting the scan and all child `pages`, `requests`, `domains`, `nodes`, `edges`, and `technology_detections` rows. Unknown scans return `404 SCAN_NOT_FOUND`; `queued`/`running` scans return `409 SCAN_ACTIVE` (cancel before deleting).
 - **Retention:** expired scans older than `RETENTION_DAYS` (`7`) — measured from `finished_at` or `started_at` — are purged at startup and by an hourly background cleanup loop (`RETENTION_CLEANUP_INTERVAL_S`), deleting all associated rows.
 - **Environment metadata:** live scans populate `scan.environment_json` with `browser`, `browser_version`, `scanner_user_agent`, `python_version`, and UTC `timestamp`, and `/export` passes it through. Seeded/legacy scans with `null` environment remain compatible.
 - **Tests:** `backend/tests/test_hardening_6b.py` covers throttling, robots allow/disallow/missing warnings, User-Agent, environment capture/export, delete rules/cascade, and retention startup + periodic cleanup. Run it with:
@@ -377,3 +377,36 @@ Scan only sites you own or have explicit permission to inspect (for example, you
 - **Clean-machine verification:** the Docker build/start, non-root scanner runtime, `IA_EGRESS` firewall, fixture scan, and an authorized public-site scan passed on a clean Docker host.
 - **Public scanning:** remains off by default and requires explicit opt-in plus authorization to scan the target.
 - **What to change next:** see `RELEASE_NOTES.md` (host controls if exposing beyond localhost, then post-MVP phases; re-run the Docker checklist after runtime/base-image/firewall changes).
+
+---
+
+## Phase 7: Intelligence (Backend)
+
+Phase 7 is being implemented in parts after the MVP. Parts 7a–7c are complete on the backend; the Phase 7 UI is not yet implemented.
+
+### Part 7a: Versioned rule catalogs and offline detectors
+- `backend/app/analysis/intelligence/rules/technologies.v1.json` (catalog version `1.0.0`, 18 curated rules) matches script filenames, asset paths, allowlisted response headers, DOM markers, and domains. Each detection records the rule ID, catalog version, confidence, interpretation, and exact observed evidence (row IDs and matched pattern).
+- `backend/app/analysis/intelligence/rules/categories.v1.json` (catalog version `1.0.0`, 8 curated categories) classifies observed third-party hostnames into analytics, advertising, tag manager, fonts, support, video, error monitoring, and social categories. Unmatched third-party domains are returned as `unknown` with a note that their purpose is not established by the scan.
+- `cluster_api_requests()` groups observed `xhr`/`fetch` requests by host and normalized path pattern (numeric IDs → `{id}`, UUIDs → `{uuid}`, long hex segments → `{hex}`), preserves redacted sample URLs, and aggregates methods, statuses, content types, pages, request IDs, and timings.
+- Catalog files are strict validated JSON; invalid catalogs raise `RuleCatalogError`. Detectors are pure, offline, deterministic, and make no network or database calls.
+
+### Part 7b: Safe capture and derived persistence
+- Added backwards-compatible SQLite migration support for `pages.dom_markers_json`, `requests.safe_headers_json`, and the derived `technology_detections` table.
+- Only allowlisted response headers are retained: `cf-ray`, `content-type`, `server`, `x-aspnet-version`, `x-drupal-cache`, `x-generator`, `x-powered-by`, `x-shopify-stage`, and `x-vercel-id` (bounded values, max 4 distinct values per header).
+- Only allowlisted DOM markers are retained: `meta_generator`, root attributes `data-reactroot`/`ng-version`, and globals `React`, `Vue`, `jQuery`, `__NEXT_DATA__`, `__NUXT__`, and `Shopify` (presence only).
+- Cookies, `Authorization`, arbitrary headers, response bodies, form values, and unknown DOM data are never stored.
+- Technology detections are rebuilt transactionally before a scan reaches a terminal status (and delete/retention cleanups remove them). Build failures or timeouts become scan warnings and never fail the scan.
+
+### Part 7c: Intelligence results API and export
+- `GET /api/scans/{id}/intelligence` returns:
+  - `technology_catalog_versions` and stored `technologies` (`rule_id`, `rule_version`, `name`, `category`, `description`, `confidence`, `interpretation: "inferred"`, `evidence_total`, and bounded `evidence` with kind/page/request/field/observed value/matched pattern);
+  - `api_patterns` clusters with interpretation `inferred`, request IDs, methods, page IDs, status counts, content types, redacted sample URLs, unique URL count, and duration aggregates;
+  - `category_catalog_version`, matched `categories` with per-domain/page/request evidence and confidence, and `unclassified` third-party domains labeled `unknown` with an explanatory note.
+- Non-terminal scans return `200` with empty arrays; unknown scans return `404 SCAN_NOT_FOUND`.
+- `GET /api/scans/{id}/export` now includes the same intelligence payload under `intelligence`, and the export `limitations` text distinguishes observed rows from inferred intelligence.
+- The frontend labels and click-through evidence UI for technologies/categories/API patterns are the next Phase 7 part.
+
+Run the Phase 7 backend tests from `backend/`:
+```bash
+../.venv/bin/pytest -q tests/test_intelligence_catalog.py tests/test_intelligence_technologies.py tests/test_intelligence_api_patterns.py tests/test_intelligence_categories.py tests/test_intelligence_capture.py tests/test_intelligence_builder.py tests/test_intelligence_api.py
+```

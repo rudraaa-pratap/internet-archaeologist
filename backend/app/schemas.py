@@ -225,6 +225,93 @@ class ExportGraphOut(BaseModel):
     edges: list[GraphEdgeOut]
 
 
+class TechnologyEvidenceOut(BaseModel):
+    kind: str
+    page_id: int | None
+    request_id: int | None
+    field: str | None
+    observed_value: str
+    matched_pattern: str
+
+
+class TechnologyDetectionOut(BaseModel):
+    rule_id: str
+    rule_version: str
+    name: str
+    category: str
+    description: str
+    confidence: str
+    interpretation: str
+    evidence_total: int
+    evidence: list[TechnologyEvidenceOut]
+
+
+class ApiStatusCountOut(BaseModel):
+    status_code: int | None
+    count: int
+
+
+class ApiPatternClusterOut(BaseModel):
+    host: str
+    path_pattern: str
+    interpretation: str
+    request_count: int
+    request_ids: list[int]
+    methods: list[str]
+    page_ids: list[int]
+    status_counts: list[ApiStatusCountOut]
+    content_types: list[str]
+    sample_urls: list[str]
+    unique_url_count: int
+    duration_ms_count: int
+    duration_ms_total: float | None
+    duration_ms_min: float | None
+    duration_ms_max: float | None
+
+
+class CategoryDomainEvidenceOut(BaseModel):
+    hostname: str
+    registrable_domain: str
+    matched_domain: str
+    page_ids: list[int]
+    request_ids: list[int]
+
+
+class ThirdPartyCategoryOut(BaseModel):
+    category: str
+    description: str
+    rule_id: str
+    rule_version: str
+    confidence: str
+    interpretation: str
+    domains: list[CategoryDomainEvidenceOut]
+    page_ids: list[int]
+    request_count: int
+
+
+class UnclassifiedThirdPartyDomainOut(BaseModel):
+    hostname: str
+    registrable_domain: str
+    page_ids: list[int]
+    request_ids: list[int]
+    interpretation: str
+    note: str
+
+
+class ExportIntelligenceOut(BaseModel):
+    technology_catalog_versions: list[str]
+    category_catalog_version: str
+    technologies: list[TechnologyDetectionOut]
+    api_patterns: list[ApiPatternClusterOut]
+    categories: list[ThirdPartyCategoryOut]
+    unclassified: list[UnclassifiedThirdPartyDomainOut]
+
+
+class ScanIntelligenceResponse(ExportIntelligenceOut):
+    scan_id: str
+    status: str
+
+
 class ScanExportResponse(BaseModel):
     scan: ExportScanMetaOut
     config: dict[str, Any]
@@ -234,3 +321,4 @@ class ScanExportResponse(BaseModel):
     requests: list[RequestOut]
     domains: list[DomainOut]
     graph: ExportGraphOut
+    intelligence: ExportIntelligenceOut

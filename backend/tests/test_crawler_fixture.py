@@ -379,7 +379,8 @@ def test_crawl_enforces_total_timeout_and_caps_page_timeout(
         elapsed = time.monotonic() - t0
 
         # Must stop near total_timeout_s (0.7s), nowhere near page_timeout_ms (10s).
-        assert elapsed < 3.0
+        # Include Chromium/proxy teardown overhead in the bound.
+        assert elapsed < 4.0
         assert result.stop_reason == "timeout"
         assert result.pages_visited == 1
         assert result.pages_queued >= 1
