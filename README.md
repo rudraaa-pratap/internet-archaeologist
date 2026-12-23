@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Historical comparison, blast radius, and the AI assistant (post-MVP Phases 9–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, and 8c live progress streaming/live overview graph snapshots are implemented; the live-streaming frontend migration follows in Part 8d.
+- Historical comparison, blast radius, and the AI assistant (post-MVP Phases 9–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, 8c live progress streaming/live overview graph snapshots, and 8d dashboard SSE live progress with live graph growth are implemented.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -222,7 +222,7 @@ Open `http://localhost:5173` and scan the fixture URL `http://127.0.0.1:8001/`.
 - `DEV_ALLOW_LOCALHOST=true` permits only the configured fixture hosts (`127.0.0.1`, `localhost`, `::1`) on the fixture port (`8001` by default). Never enable it in production.
 - Public targets remain disabled by default (`ALLOW_PUBLIC_TARGETS` off). Submitting a valid public URL creates a scan that fails with `"Non-fixture targets are disabled until the egress proxy is implemented"`, shown in the progress panel; blocked/invalid targets return errors on the form. The explicit public-target opt-in is wired in Phase 6a and the Phase 6c Docker entrypoint installs the container egress firewall; keep Docker Compose defaults off and complete the Phase 6c clean-machine verification before enabling public targets.
 - The form sends URL, max pages (server cap 50) and max depth (server cap 3). Out-of-range integers are sent to the server so the real clamping warnings are displayed in the progress panel.
-- The progress panel polls `GET /api/scans/{id}` every 1.5 seconds, stops at `completed`/`cancelled`/`failed` and on unmount, and shows a Connection problem state with Retry if polling fails.
+- The progress panel originally polled `GET /api/scans/{id}` every 1.5 seconds (Phase 5a); as of Phase 8d it consumes the scan's SSE stream instead, stops at `completed`/`cancelled`/`failed` and on unmount, and shows a Connection problem state with Retry if the stream fails.
 
 ### Part 5b: Interactive graph view
 
@@ -487,3 +487,32 @@ Run the Phase 8c tests from `backend/`:
 ```bash
 python3 -m pytest -q tests/test_live_progress.py
 ```
+
+### Part 8d: SSE live progress and live overview graph in the dashboard (implemented)
+- Replaced `useScanPolling` and the 1.5-second `GET /api/scans/{id}` polling loop with `useScanStream` (`frontend/src/components/useScanStream.ts`), which consumes `GET /api/scans/{scan_id}/events` from Phase 8c. The backend `GET /api/scans/{id}` route remains available for compatibility.
+- Added a typed fetch-streaming SSE consumer in `frontend/src/api/scanEvents.ts`:
+  - parses `event: scan_batch` frames across arbitrary chunk boundaries (LF or CRLF), handles multi-line `data:`, ignores `: keep-alive` comments and unknown event names, and validates every batch, event, status, graph, node, and edge payload with strict type guards (no `any`);
+  - sends `Accept: text/event-stream` and resumes reconnects with `Last-Event-ID` from the last applied batch sequence;
+  - maps non-OK envelopes, network failures, invalid payloads, and mid-stream read errors to the shared `ApiError` shape, and cancels the underlying reader on abort.
+- `useScanStream` keeps the latest `scan_status` and live overview `graph` snapshots in memory:
+  - applies only batches for the active scan whose `seq` is greater than the last applied sequence, and stops at terminal status;
+  - preserves the last snapshot if the stream ends early or fails, then Retry reconnects from the last received sequence;
+  - resets state and opens a fresh stream (without `Last-Event-ID`) when the active scan changes, and aborts on unmount. No polling and no browser storage.
+- `GraphView` accepts an optional `liveGraph` snapshot and renders the unfiltered overview graph while the scan is queued/running. Live mode supports node/edge selection, search, and details but keeps filters, expanded-domain/resource views, and the Expand domain action terminal-only; terminal scans continue to fetch `GET /api/scans/{id}/graph` for filtering and expanded views.
+- `GraphCanvas` now creates one Cytoscape instance per mounted canvas and updates it incrementally by element ID across snapshots: data and third-party classes are updated in place, new nodes/edges are added in a batched `cy.add`, stale elements are removed, and the grid layout re-runs only when elements are added. Selection and search highlighting survive updates, so the graph visibly grows as SSE batches arrive without destroying/recreating the canvas.
+- `ProgressPanel` now receives `streamError` instead of `pollError`; `frontend/src/components/useScanPolling.ts` and `POLL_INTERVAL_MS` were removed (status helper functions remain in `polling.ts`). No new dependencies and no schema changes.
+- Dashboard integration (`DashboardPage`) passes `stream.graph` to `GraphView` and feeds all existing panels from the streamed status. Scanned/backend values in the live graph and progress UI continue to render as plain text only.
+
+Run the Phase 8d frontend tests and production build from `frontend/`:
+```bash
+npm test
+npm run build
+```
+
+Phase 8d test files:
+- `frontend/src/api/scanEvents.test.ts`: SSE chunking, CRLF/multi-line frames, heartbeat comments, `Last-Event-ID`, HTTP/network/invalid-payload/read-error mapping, abort cancellation.
+- `frontend/src/components/useScanStream.test.tsx`: sequence ordering/dedup, foreign-scan filtering, terminal close, interrupted-stream retry with `Last-Event-ID`, network and `SCAN_NOT_FOUND` errors, scan-ID switches, and unmount abort.
+- `frontend/src/App.test.tsx`: stream-based dashboard lifecycle, no polling, Retry resume, cancellation, failed gate scan rendering, and live overview graph snapshots appearing and growing while running.
+- `frontend/src/graph/GraphView.test.tsx`: incremental live graph updates with Cytoscape identity preserved, layout only on element additions, selection/search retention, and terminal handoff to the graph API.
+
+Verification recorded for this environment: `npm test` in `frontend/` passed 16 files / 148 tests, and `npm run build` passed (Vite reports the pre-existing chunk-size warning). No live manual browser smoke check was run for 8d in this environment.

@@ -11,7 +11,7 @@ interface ProgressPanelProps {
   startUrl: string | null;
   initialWarnings: string[];
   scan: ScanStatusResponse | null;
-  pollError: ApiError | null;
+  streamError: ApiError | null;
   onRetry: () => void;
 }
 
@@ -33,17 +33,17 @@ export function ProgressPanel({
   startUrl,
   initialWarnings,
   scan,
-  pollError,
+  streamError,
   onRetry,
 }: ProgressPanelProps) {
   const [cancelState, setCancelState] = useState<CancelState>('idle');
   const [cancelError, setCancelError] = useState<ApiError | null>(null);
 
   const status = scan?.status ?? null;
-  const loadingStatus = scanId !== null && scan === null && pollError === null;
-  const scanNotFound = pollError?.code === 'SCAN_NOT_FOUND';
+  const loadingStatus = scanId !== null && scan === null && streamError === null;
+  const scanNotFound = streamError?.code === 'SCAN_NOT_FOUND';
   const showCancel =
-    scanId !== null && !scanNotFound && (status === null ? pollError === null : isActiveStatus(status));
+    scanId !== null && !scanNotFound && (status === null ? streamError === null : isActiveStatus(status));
   const cancelRequested = cancelState !== 'idle' || scan?.cancel_requested === true;
   const active = status !== null && isActiveStatus(status);
   const warnings = scan?.warnings ?? initialWarnings;
@@ -97,9 +97,9 @@ export function ProgressPanel({
             <span className="break-all">{scan?.start_url ?? startUrl ?? 'Unknown target'}</span>
           </p>
 
-          {pollError !== null && (
+          {streamError !== null && (
             <div className="space-y-2">
-              <ErrorNotice error={pollError} />
+              <ErrorNotice error={streamError} />
               <button
                 type="button"
                 onClick={onRetry}

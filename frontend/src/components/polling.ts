@@ -1,7 +1,5 @@
 import type { ScanStatus } from '../types/api';
 
-export const POLL_INTERVAL_MS = 1500;
-
 export function isTerminalStatus(status: ScanStatus): boolean {
   return status === 'completed' || status === 'cancelled' || status === 'failed';
 }

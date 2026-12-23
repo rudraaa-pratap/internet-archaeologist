@@ -6,7 +6,13 @@ import { GraphView } from './GraphView';
 interface FakeElement {
   id: string;
   classes: Record<string, boolean>;
+  data: (
+    nameOrObject?: string | Record<string, unknown>,
+    value?: unknown,
+  ) => unknown;
   toggleClass: (name: string, flag?: boolean) => void;
+  nonempty: () => boolean;
+  remove: () => void;
 }
 
 interface FakeHandler {
@@ -15,14 +21,23 @@ interface FakeHandler {
   handler: (event: unknown) => void;
 }
 
+interface FakeElementDefinition {
+  data?: Record<string, unknown> & { id?: string };
+  classes?: string;
+}
+
 interface FakeCore {
   options: unknown;
   elements: Map<string, FakeElement>;
   handlers: FakeHandler[];
   destroyed: boolean;
+  layoutRuns: number;
+  layoutOptions: unknown[];
   on: (event: string, selectorOrHandler: unknown, maybeHandler?: unknown) => void;
   batch: (callback: () => void) => void;
   getElementById: (id: string) => FakeElement;
+  add: (additions: FakeElementDefinition | FakeElementDefinition[]) => FakeElement[];
+  layout: (options: unknown) => { run: () => void };
   destroy: () => void;
   emitTapNode: (id: string) => void;
   emitTapEdge: (id: string) => void;
@@ -32,10 +47,30 @@ interface FakeCore {
 const { cytoscapeMock, cyInstances } = vi.hoisted(() => {
   const instances: FakeCore[] = [];
 
-  const makeElement = (id: string): FakeElement => {
+  const makeElement = (
+    id: string,
+    exists: () => boolean,
+    onRemove: () => void,
+    raw?: FakeElementDefinition,
+  ): FakeElement => {
+    const stored: Record<string, unknown> = { ...(raw?.data ?? {}) };
     const element: FakeElement = {
       id,
       classes: {},
+      data(nameOrObject, value) {
+        if (typeof nameOrObject === 'string') {
+          if (value === undefined) {
+            return stored[nameOrObject];
+          }
+          stored[nameOrObject] = value;
+          return element;
+        }
+        if (typeof nameOrObject === 'object' && nameOrObject !== null) {
+          Object.assign(stored, nameOrObject);
+          return element;
+        }
+        return { ...stored };
+      },
       toggleClass(name, flag) {
         if (flag === undefined) {
           element.classes[name] = !element.classes[name];
@@ -43,18 +78,34 @@ const { cytoscapeMock, cyInstances } = vi.hoisted(() => {
           element.classes[name] = flag;
         }
       },
+      nonempty() {
+        return exists();
+      },
+      remove() {
+        onRemove();
+      },
     };
+    if (raw?.classes !== undefined) {
+      for (const name of raw.classes.split(/\s+/)) {
+        if (name.length > 0) {
+          element.classes[name] = true;
+        }
+      }
+    }
     return element;
   };
 
   const mock = vi.fn((options: unknown) => {
     const elements = new Map<string, FakeElement>();
     const rawElements =
-      (options as { elements?: Array<{ data?: { id?: string } }> }).elements ?? [];
+      (options as { elements?: FakeElementDefinition[] }).elements ?? [];
     for (const raw of rawElements) {
       const id = raw.data?.id;
       if (typeof id === 'string') {
-        elements.set(id, makeElement(id));
+        elements.set(
+          id,
+          makeElement(id, () => elements.has(id), () => elements.delete(id), raw),
+        );
       }
     }
 
@@ -64,6 +115,8 @@ const { cytoscapeMock, cyInstances } = vi.hoisted(() => {
       elements,
       handlers,
       destroyed: false,
+      layoutRuns: 0,
+      layoutOptions: [],
       on(event, selectorOrHandler, maybeHandler) {
         if (typeof selectorOrHandler === 'function') {
           handlers.push({
@@ -87,9 +140,34 @@ const { cytoscapeMock, cyInstances } = vi.hoisted(() => {
         if (existing !== undefined) {
           return existing;
         }
-        const created = makeElement(id);
-        elements.set(id, created);
-        return created;
+        return makeElement(id, () => false, () => {});
+      },
+      add(additions) {
+        const rawList = Array.isArray(additions) ? additions : [additions];
+        const added: FakeElement[] = [];
+        for (const raw of rawList) {
+          const id = raw.data?.id;
+          if (typeof id === 'string' && !elements.has(id)) {
+            const element = makeElement(
+              id,
+              () => elements.has(id),
+              () => elements.delete(id),
+              raw,
+            );
+            elements.set(id, element);
+            added.push(element);
+          }
+        }
+        return added;
+      },
+      layout(layoutOptions) {
+        const layout = {
+          run() {
+            core.layoutRuns += 1;
+            core.layoutOptions.push(layoutOptions);
+          },
+        };
+        return layout;
       },
       destroy() {
         core.destroyed = true;
@@ -425,7 +503,7 @@ describe('GraphView', () => {
     rerender(<GraphView scanId="scan-1" scanStatus="running" />);
     expect(
       screen.getByText(
-        'The graph is built when the scan finishes. Waiting for the scan to stop…',
+        'Live graph updates as pages are observed. Waiting for the first page…',
       ),
     ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -434,6 +512,103 @@ describe('GraphView', () => {
     await waitForGraph(fetchMock, 1, '4 nodes · 6 edges');
     expect(urls(fetchMock)).toEqual(['/api/scans/scan-1/graph?view=overview']);
     expect(screen.getByRole('region', { name: 'Graph' })).toBeInTheDocument();
+  });
+
+  it('grows the live overview graph incrementally and preserves Cytoscape identity', async () => {
+    const fetchMock = stubFetch();
+    const liveOne: ScanGraphResponse = {
+      scan_id: 'scan-1',
+      status: 'running',
+      view: 'overview',
+      domain: null,
+      nodes: [homePage, firstPartyDomain],
+      edges: [
+        makeEdge(14, 1, 3, 'DOMAIN_USED_BY_PAGE', { count: 1 }, {
+          request_id: 101,
+          evidence_page_id: null,
+        }),
+      ],
+    };
+    const liveTwo: ScanGraphResponse = {
+      scan_id: 'scan-1',
+      status: 'running',
+      view: 'overview',
+      domain: null,
+      nodes: overviewNodes,
+      edges: overviewEdges,
+    };
+    const updatedHome: GraphNode = { ...homePage, label: 'Home — Updated' };
+    const liveThree: ScanGraphResponse = {
+      scan_id: 'scan-1',
+      status: 'running',
+      view: 'overview',
+      domain: null,
+      nodes: [updatedHome, ...overviewNodes.slice(1)],
+      edges: overviewEdges.map((edge) =>
+        edge.id === 14 ? { ...edge, metadata: { count: 9 } } : edge,
+      ),
+    };
+
+    const { rerender } = render(
+      <GraphView scanId="scan-1" scanStatus="running" liveGraph={liveOne} />,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText('2 nodes · 1 edge')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Live overview graph — updating as pages are observed. Filters and expanded domains are available after the scan finishes.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('View')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Interactive graph canvas' })).toBeInTheDocument();
+
+    const cy = latestCy();
+    expect(cyInstances).toHaveLength(1);
+    expect(Array.from(cy.elements.keys())).toEqual(['1', '3', 'edge-14']);
+
+    act(() => {
+      cy.emitTapNode('3');
+    });
+    const details = screen.getByRole('complementary', { name: 'Selected node details' });
+    expect(
+      within(details).getByRole('heading', { name: '127.0.0.1' }),
+    ).toBeInTheDocument();
+    expect(within(details).queryByRole('button', { name: 'Expand domain' })).not.toBeInTheDocument();
+
+    act(() => {
+      cy.emitTapNode('1');
+    });
+    expect(within(details).getByRole('heading', { name: 'Home — Fixture' })).toBeInTheDocument();
+
+    rerender(<GraphView scanId="scan-1" scanStatus="running" liveGraph={liveTwo} />);
+    expect(screen.getByText('4 nodes · 6 edges')).toBeInTheDocument();
+    expect(cyInstances).toHaveLength(1);
+    expect(cy.destroyed).toBe(false);
+    expect(cy.layoutRuns).toBe(1);
+    expect(cy.elements.size).toBe(10);
+    expect(cy.getElementById('1').classes['graph-selected']).toBe(true);
+    expect(cy.getElementById('2').nonempty()).toBe(true);
+    expect(cy.getElementById('edge-13').nonempty()).toBe(true);
+
+    rerender(<GraphView scanId="scan-1" scanStatus="running" liveGraph={liveThree} />);
+    expect(cyInstances).toHaveLength(1);
+    expect(cy.layoutRuns).toBe(1);
+    expect(cy.getElementById('1').data('label')).toBe('Home — Updated');
+    expect(cy.getElementById('edge-14').data('count')).toBe(9);
+    expect(
+      within(details).getByRole('heading', { name: 'Home — Updated' }),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    rerender(
+      <GraphView
+        scanId="scan-1"
+        scanStatus="completed"
+        liveGraph={{ ...liveTwo, status: 'completed' }}
+      />,
+    );
+    await waitForGraph(fetchMock, 1, '4 nodes · 6 edges');
+    expect(urls(fetchMock)).toEqual(['/api/scans/scan-1/graph?view=overview']);
   });
 
   it('renders the configured graph elements, legend, node selection, and details', async () => {

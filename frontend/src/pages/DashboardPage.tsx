@@ -9,7 +9,7 @@ import { ProgressPanel } from '../components/ProgressPanel';
 import { ScanForm } from '../components/ScanForm';
 import { WaterfallPanel } from '../components/WaterfallPanel';
 import { isActiveStatus } from '../components/polling';
-import { useScanPolling } from '../components/useScanPolling';
+import { useScanStream } from '../components/useScanStream';
 import type { EvidenceSelection } from '../components/evidenceModel';
 import { GraphView } from '../graph/GraphView';
 import { RequestTable } from '../components/RequestTable';
@@ -42,12 +42,12 @@ export function DashboardPage() {
     setWaterfallPageId(null);
   }, [activeScanId]);
 
-  const polling = useScanPolling(activeScan?.scanId ?? null);
-  const scan = polling.scan;
+  const stream = useScanStream(activeScan?.scanId ?? null);
+  const scan = stream.scan;
   const isScanActive =
     activeScan !== null &&
     (scan === null
-      ? polling.pollError?.code !== 'SCAN_NOT_FOUND'
+      ? stream.streamError?.code !== 'SCAN_NOT_FOUND'
       : isActiveStatus(scan.status));
 
   async function handleCreate(request: ScanRequest): Promise<void> {
@@ -109,8 +109,8 @@ export function DashboardPage() {
           startUrl={activeScan?.startUrl ?? null}
           initialWarnings={activeScan?.initialWarnings ?? []}
           scan={scan}
-          pollError={polling.pollError}
-          onRetry={polling.retry}
+          streamError={stream.streamError}
+          onRetry={stream.retry}
         />
 
         <IntelligencePanel
@@ -152,6 +152,7 @@ export function DashboardPage() {
           key={`graph-${activeScan?.scanId ?? 'no-scan'}`}
           scanId={activeScan?.scanId ?? null}
           scanStatus={scan?.status ?? null}
+          liveGraph={stream.graph}
           selectedEdgeId={
             evidenceSelection?.kind === 'edge' ? evidenceSelection.edgeId : null
           }

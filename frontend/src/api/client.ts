@@ -9,7 +9,7 @@ function isErrorResponse(value: unknown): value is ErrorResponse {
   return typeof value.error.code === 'string' && typeof value.error.message === 'string';
 }
 
-async function readJson(response: Response): Promise<unknown> {
+export async function readJsonResponse(response: Response): Promise<unknown> {
   const text = await response.text();
   if (text.length === 0) {
     return null;
@@ -19,6 +19,20 @@ async function readJson(response: Response): Promise<unknown> {
   } catch {
     return undefined;
   }
+}
+
+/** Map a non-OK HTTP response plus its parsed payload to the shared ApiError shape. */
+export function responseApiError(response: Response, payload: unknown): ApiError {
+  if (isErrorResponse(payload)) {
+    return new ApiError(payload.error.message, {
+      status: response.status,
+      code: payload.error.code,
+    });
+  }
+  return new ApiError(`The server returned HTTP ${response.status}.`, {
+    status: response.status,
+    code: `HTTP_${response.status}`,
+  });
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -43,7 +57,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
   let payload: unknown;
   try {
-    payload = await readJson(response);
+    payload = await readJsonResponse(response);
   } catch (error) {
     if (isAbortError(error)) {
       throw error;
@@ -55,16 +69,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
 
   if (!response.ok) {
-    if (isErrorResponse(payload)) {
-      throw new ApiError(payload.error.message, {
-        status: response.status,
-        code: payload.error.code,
-      });
-    }
-    throw new ApiError(`The server returned HTTP ${response.status}.`, {
-      status: response.status,
-      code: `HTTP_${response.status}`,
-    });
+    throw responseApiError(response, payload);
   }
 
   if (payload === undefined || payload === null) {

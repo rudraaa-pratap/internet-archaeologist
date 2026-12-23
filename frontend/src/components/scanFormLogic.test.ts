@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatElapsed } from './format';
-import { isActiveStatus, isTerminalStatus, POLL_INTERVAL_MS, statusLabel } from './polling';
+import { isActiveStatus, isTerminalStatus, statusLabel } from './polling';
 import {
   defaultScanFormValues,
   SCAN_LIMITS,
@@ -77,11 +77,7 @@ describe('formatElapsed', () => {
   });
 });
 
-describe('polling helpers', () => {
-  it('uses a 1.5 second interval', () => {
-    expect(POLL_INTERVAL_MS).toBe(1500);
-  });
-
+describe('status helpers', () => {
   it('identifies terminal and active statuses', () => {
     expect(isTerminalStatus('completed')).toBe(true);
     expect(isTerminalStatus('cancelled')).toBe(true);

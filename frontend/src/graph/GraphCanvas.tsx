@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import cytoscape from 'cytoscape';
 import type { ScanGraphResponse } from '../types/api';
-import { toCytoscapeElements } from './graphModel';
+import { toCytoscapeElements, type GraphElementDefinition } from './graphModel';
 
 const GRAPH_STYLES: cytoscape.StylesheetJson = [
   {
@@ -193,6 +193,8 @@ export function GraphCanvas({
 }: GraphCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
+  const previousElementIdsRef = useRef<Set<string>>(new Set());
+  const initialGraphRef = useRef(graph);
   const onSelectRef = useRef(onSelectNode);
   const onSelectEdgeRef = useRef(onSelectEdge);
 
@@ -210,9 +212,10 @@ export function GraphCanvas({
       return;
     }
 
+    const initialElements = toCytoscapeElements(initialGraphRef.current);
     const cy = cytoscape({
       container,
-      elements: toCytoscapeElements(graph) as cytoscape.ElementDefinition[],
+      elements: initialElements as cytoscape.ElementDefinition[],
       style: GRAPH_STYLES,
       layout: GRAPH_LAYOUT,
       minZoom: 0.2,
@@ -237,12 +240,62 @@ export function GraphCanvas({
       }
     });
 
+    previousElementIdsRef.current = new Set(
+      initialElements.map((element) => element.data.id),
+    );
     cyRef.current = cy;
 
     return () => {
       cy.destroy();
       cyRef.current = null;
+      previousElementIdsRef.current = new Set();
     };
+  }, []);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (cy === null) {
+      return;
+    }
+
+    const elements = toCytoscapeElements(graph);
+    const desiredIds = new Set(elements.map((element) => element.data.id));
+    const previousIds = previousElementIdsRef.current;
+    const toAdd: GraphElementDefinition[] = [];
+
+    for (const element of elements) {
+      const id = element.data.id;
+      if (previousIds.has(id)) {
+        const existing = cy.getElementById(id);
+        if (existing.nonempty()) {
+          existing.data(element.data as unknown as Record<string, unknown>);
+          existing.toggleClass(
+            'graph-node-third-party',
+            element.classes === 'graph-node-third-party',
+          );
+          continue;
+        }
+      }
+      toAdd.push(element);
+    }
+
+    for (const id of previousIds) {
+      if (!desiredIds.has(id)) {
+        const existing = cy.getElementById(id);
+        if (existing.nonempty()) {
+          existing.remove();
+        }
+      }
+    }
+
+    if (toAdd.length > 0) {
+      cy.batch(() => {
+        cy.add(toAdd as cytoscape.ElementDefinition[]);
+      });
+      cy.layout(GRAPH_LAYOUT).run();
+    }
+
+    previousElementIdsRef.current = desiredIds;
   }, [graph]);
 
   useEffect(() => {
@@ -254,15 +307,19 @@ export function GraphCanvas({
     cy.batch(() => {
       for (const node of graph.nodes) {
         const element = cy.getElementById(String(node.id));
-        const isSelected = selectedNodeId === node.id;
-        const isMatch = searchMatchIds !== null && searchMatchIds.has(node.id);
-        element.toggleClass('graph-selected', isSelected);
-        element.toggleClass('graph-search-match', isMatch);
-        element.toggleClass('graph-search-dimmed', hasMatches && !isMatch);
+        if (element.nonempty()) {
+          const isSelected = selectedNodeId === node.id;
+          const isMatch = searchMatchIds !== null && searchMatchIds.has(node.id);
+          element.toggleClass('graph-selected', isSelected);
+          element.toggleClass('graph-search-match', isMatch);
+          element.toggleClass('graph-search-dimmed', hasMatches && !isMatch);
+        }
       }
       for (const edge of graph.edges) {
         const element = cy.getElementById(`edge-${edge.id}`);
-        element.toggleClass('graph-edge-selected', selectedEdgeId === edge.id);
+        if (element.nonempty()) {
+          element.toggleClass('graph-edge-selected', selectedEdgeId === edge.id);
+        }
       }
     });
   }, [graph, selectedNodeId, selectedEdgeId, searchMatchIds]);

@@ -8,6 +8,7 @@ import {
 interface NodeDetailsProps {
   graph: ScanGraphResponse;
   selectedNodeId: number | null;
+  canExpandDomain?: boolean;
   onExpandDomain: (node: GraphNode) => void;
   onSelectEdge: (edgeId: number) => void;
 }
@@ -15,6 +16,7 @@ interface NodeDetailsProps {
 export function NodeDetails({
   graph,
   selectedNodeId,
+  canExpandDomain = true,
   onExpandDomain,
   onSelectEdge,
 }: NodeDetailsProps) {
@@ -55,7 +57,7 @@ export function NodeDetails({
         </p>
       </div>
 
-      {selectedNode.node_type === 'domain' && (
+      {selectedNode.node_type === 'domain' && canExpandDomain && (
         <button
           type="button"
           onClick={() => onExpandDomain(selectedNode)}

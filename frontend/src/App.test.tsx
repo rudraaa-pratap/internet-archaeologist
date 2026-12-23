@@ -2,13 +2,65 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import { POLL_INTERVAL_MS } from './components/polling';
+vi.mock('cytoscape', () => {
+  interface FakeElementDefinition {
+    data?: { id?: string };
+  }
+  interface FakeElement {
+    id: () => string;
+    nonempty: () => boolean;
+    data: () => undefined;
+    toggleClass: () => undefined;
+    remove: () => undefined;
+  }
+  const makeElement = (id: string): FakeElement => ({
+    id: () => id,
+    nonempty: () => true,
+    data: () => undefined,
+    toggleClass: () => undefined,
+    remove: () => undefined,
+  });
+  let elements = new Map<string, FakeElement>();
+  const core = {
+    on: () => undefined,
+    batch: (callback: () => void) => callback(),
+    getElementById: (id: string) => elements.get(id) ?? makeElement(id),
+    add: (additions: FakeElementDefinition | FakeElementDefinition[]) => {
+      const list = Array.isArray(additions) ? additions : [additions];
+      for (const raw of list) {
+        const id = raw.data?.id;
+        if (typeof id === 'string') {
+          elements.set(id, makeElement(id));
+        }
+      }
+    },
+    layout: () => ({ run: () => undefined }),
+    destroy: () => {
+      elements = new Map();
+    },
+  };
+  const cytoscape = (options: { elements?: FakeElementDefinition[] }) => {
+    elements = new Map();
+    for (const raw of options.elements ?? []) {
+      const id = raw.data?.id;
+      if (typeof id === 'string') {
+        elements.set(id, makeElement(id));
+      }
+    }
+    return core;
+  };
+  return { default: cytoscape };
+});
+
 import type {
+  GraphEdge,
+  GraphNode,
   ScanCancelResponse,
   ScanConfig,
   ScanCounters,
   ScanCreateResponse,
   ExportPerformance,
+  ScanEventBatch,
   ScanExportResponse,
   ScanGraphResponse,
   ScanIntelligenceResponse,
@@ -16,6 +68,7 @@ import type {
   ScanPerformanceResponse,
   ScanRequestsResponse,
   ScanStatusResponse,
+  ScanStreamEvent,
   TechnologyDetection,
 } from './types/api';
 
@@ -161,6 +214,91 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function makeBatch(
+  seq: number,
+  status?: ScanStatusResponse,
+  graph?: ScanGraphResponse,
+  scanId = 'scan-1',
+): ScanEventBatch {
+  const events: ScanStreamEvent[] = [];
+  if (status !== undefined) {
+    events.push({ type: 'scan_status', data: status });
+  }
+  if (graph !== undefined) {
+    events.push({ type: 'graph', data: graph });
+  }
+  return { scan_id: scanId, seq, events };
+}
+
+function sseFrame(batch: ScanEventBatch): string {
+  return `id: ${batch.seq}\nevent: scan_batch\ndata: ${JSON.stringify(batch)}\n\n`;
+}
+
+function sseResponse(batches: ScanEventBatch[] = []): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const batch of batches) {
+        controller.enqueue(encoder.encode(sseFrame(batch)));
+      }
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
+interface ControlledSse {
+  response: Response;
+  emit: (batch: ScanEventBatch) => void;
+  close: () => void;
+  isClosed: () => boolean;
+}
+
+function controlledSse(): ControlledSse {
+  const encoder = new TextEncoder();
+  let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let closed = false;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller;
+    },
+    cancel() {
+      closed = true;
+    },
+  });
+  return {
+    response: new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }),
+    emit(batch) {
+      if (closed || streamController === null) {
+        return;
+      }
+      streamController.enqueue(encoder.encode(sseFrame(batch)));
+    },
+    close() {
+      if (closed || streamController === null) {
+        return;
+      }
+      closed = true;
+      streamController.close();
+    },
+    isClosed() {
+      return closed;
+    },
+  };
+}
+
+function completedSseResponse(status: ScanStatusResponse): Response {
+  return sseResponse([
+    makeBatch(1, status, makeGraph({ scan_id: status.scan_id, status: status.status })),
+  ]);
+}
+
 function deferred<T>(): {
   promise: Promise<T>;
   resolve: (value: T) => void;
@@ -282,22 +420,26 @@ describe('scan dashboard', () => {
     expect(within(region).getByRole('button', { name: 'Cancel scan' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeDisabled();
 
-    statusDeferred.resolve(
-      jsonResponse(
-        makeStatus({
-          status: 'running',
-          elapsed_ms: 1500,
-          warnings,
-          counters: makeCounters({
-            pages_visited: 11,
-            requests_captured: 22,
-            domains: 33,
-            blocked_requests: 44,
-            failed_requests: 55,
-          }),
-        }),
-      ),
-    );
+    const initialStatus = makeStatus({
+      status: 'running',
+      elapsed_ms: 1500,
+      warnings,
+      counters: makeCounters({
+        pages_visited: 11,
+        requests_captured: 22,
+        domains: 33,
+        blocked_requests: 44,
+        failed_requests: 55,
+      }),
+    });
+    await act(async () => {
+      statusDeferred.resolve(
+        sseResponse([
+          makeBatch(1, initialStatus, makeGraph({ status: 'running' })),
+        ]),
+      );
+      await statusDeferred.promise;
+    });
     await flushAsync();
 
     expect(within(region).queryByText('Loading scan status…')).not.toBeInTheDocument();
@@ -311,15 +453,13 @@ describe('scan dashboard', () => {
     expect(within(region).getByText(warnings[0]!)).toBeInTheDocument();
   });
 
-  it('polls without overlapping and stops at a completed status', async () => {
+  it('streams live progress without polling and stops at a completed status', async () => {
     vi.useFakeTimers();
     const fetchMock = setupFetch();
-    const firstPoll = deferred<Response>();
-    const secondPoll = deferred<Response>();
+    const sse = controlledSse();
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
-      .mockImplementationOnce(() => firstPoll.promise)
-      .mockImplementationOnce(() => secondPoll.promise)
+      .mockResolvedValueOnce(sse.response)
       .mockResolvedValueOnce(jsonResponse(makeIntelligence()))
       .mockResolvedValueOnce(jsonResponse(makePerformance()))
       .mockResolvedValueOnce(jsonResponse(makeGraph()))
@@ -334,36 +474,39 @@ describe('scan dashboard', () => {
     await flushAsync();
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/scans/scan-1');
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/scans/scan-1/events');
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('Accept')).toBe(
+      'text/event-stream',
+    );
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-
-    await act(async () => {
-      firstPoll.resolve(jsonResponse(makeStatus({ status: 'running' })));
-      await firstPoll.promise;
+      sse.emit(
+        makeBatch(
+          1,
+          makeStatus({ status: 'running' }),
+          makeGraph({ status: 'running' }),
+        ),
+      );
+      await Promise.resolve();
     });
     await flushAsync();
     expect(within(progressRegion()).getByText('Running')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS - 1);
+      await vi.advanceTimersByTimeAsync(5000);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1);
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-
-    await act(async () => {
-      secondPoll.resolve(
-        jsonResponse(makeStatus({ status: 'completed', elapsed_ms: 2500 })),
+      sse.emit(
+        makeBatch(
+          2,
+          makeStatus({ status: 'completed', elapsed_ms: 2500 }),
+          makeGraph({ status: 'completed' }),
+        ),
       );
-      await secondPoll.promise;
+      await Promise.resolve();
     });
     await flushAsync();
 
@@ -372,10 +515,10 @@ describe('scan dashboard', () => {
     expect(within(region).getByText('Scan completed.')).toBeInTheDocument();
     expect(within(region).queryByRole('button', { name: 'Cancel scan' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(8);
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1/intelligence');
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/performance');
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/scans/scan-1/intelligence');
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1/performance');
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
     expect(
       within(screen.getByRole('region', { name: 'Intelligence' })).getByText(
         'No technology matches were inferred from the retained observations.',
@@ -386,8 +529,8 @@ describe('scan dashboard', () => {
         'No graph data is available for this scan.',
       ),
     ).toBeInTheDocument();
-    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
-    expect(fetchMock.mock.calls[7]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
     expect(
       within(screen.getByRole('region', { name: 'Requests' })).getByText(
         'No requests were captured for this scan.',
@@ -395,9 +538,91 @@ describe('scan dashboard', () => {
     ).toBeInTheDocument();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
+      await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it('renders live overview graph snapshots from the SSE stream while a scan is running', async () => {
+    const fetchMock = setupFetch();
+    const sse = controlledSse();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockResolvedValueOnce(sse.response);
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+
+    const graphRegion = () => screen.getByRole('region', { name: 'Graph' });
+    expect(
+      within(graphRegion()).getByText(
+        'Live graph updates as pages are observed. Waiting for the first page…',
+      ),
+    ).toBeInTheDocument();
+
+    const pageNode: GraphNode = {
+      id: 1,
+      node_type: 'page',
+      stable_key: 'page:http://127.0.0.1:8001/',
+      label: 'Home — Fixture',
+      metadata: {},
+    };
+    const domainNode: GraphNode = {
+      id: 2,
+      node_type: 'domain',
+      stable_key: 'domain:127.0.0.1',
+      label: '127.0.0.1',
+      metadata: {},
+    };
+    const edge: GraphEdge = {
+      id: 11,
+      source_id: 1,
+      target_id: 2,
+      relation: 'DOMAIN_USED_BY_PAGE',
+      request_id: 1,
+      evidence_page_id: null,
+      metadata: { count: 1 },
+    };
+
+    await act(async () => {
+      sse.emit(
+        makeBatch(
+          1,
+          makeStatus({ status: 'running' }),
+          makeGraph({ status: 'running', nodes: [pageNode], edges: [] }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    await flushAsync();
+    expect(within(graphRegion()).getByText('1 node · 0 edges')).toBeInTheDocument();
+    expect(within(graphRegion()).getByText(/Live overview graph/)).toBeInTheDocument();
+    expect(within(progressRegion()).getByText('Running')).toBeInTheDocument();
+
+    await act(async () => {
+      sse.emit(
+        makeBatch(
+          2,
+          makeStatus({ status: 'running' }),
+          makeGraph({
+            status: 'running',
+            nodes: [pageNode, domainNode],
+            edges: [edge],
+          }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    await flushAsync();
+    expect(within(graphRegion()).getByText('2 nodes · 1 edge')).toBeInTheDocument();
+    expect(
+      within(graphRegion()).getByRole('img', { name: 'Interactive graph canvas' }),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('opens the evidence drawer from a request row and loads scan export once', async () => {
@@ -489,7 +714,7 @@ describe('scan dashboard', () => {
     };
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
-      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'completed' })))
+      .mockResolvedValueOnce(completedSseResponse(makeStatus({ status: 'completed' })))
       .mockResolvedValueOnce(jsonResponse(makeIntelligence()))
       .mockResolvedValueOnce(jsonResponse(makePerformance()))
       .mockResolvedValueOnce(jsonResponse(makeGraph()))
@@ -592,7 +817,7 @@ describe('scan dashboard', () => {
     };
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
-      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'completed' })))
+      .mockResolvedValueOnce(completedSseResponse(makeStatus({ status: 'completed' })))
       .mockResolvedValueOnce(
         jsonResponse({ scan_id: 'scan-1', status: 'completed', ...intelligence }),
       )
@@ -738,7 +963,7 @@ describe('scan dashboard', () => {
     };
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
-      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'completed' })))
+      .mockResolvedValueOnce(completedSseResponse(makeStatus({ status: 'completed' })))
       .mockResolvedValueOnce(jsonResponse(makeIntelligence()))
       .mockResolvedValueOnce(jsonResponse(performance))
       .mockResolvedValueOnce(jsonResponse(makeGraph()))
@@ -786,12 +1011,12 @@ describe('scan dashboard', () => {
     ).toBeInTheDocument();
   });
 
-  it('stops polling when the component unmounts', async () => {
-    vi.useFakeTimers();
+  it('closes the live stream when the component unmounts', async () => {
     const fetchMock = setupFetch();
+    const sse = controlledSse();
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
-      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'queued' })));
+      .mockResolvedValueOnce(sse.response);
 
     const { unmount } = render(<App />);
     fireEvent.change(screen.getByLabelText('URL'), {
@@ -801,28 +1026,33 @@ describe('scan dashboard', () => {
     await flushAsync();
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
+    const signal = fetchMock.mock.calls[1]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
     unmount();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
-    });
+    await flushAsync();
+    expect(signal?.aborted).toBe(true);
+    expect(sse.isClosed()).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('shows a connection problem during polling and recovers with Retry', async () => {
-    vi.useFakeTimers();
+  it('shows a connection problem when the stream ends early and resumes with Retry from Last-Event-ID', async () => {
     const fetchMock = setupFetch();
+    const resumed = controlledSse();
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
       .mockResolvedValueOnce(
-        jsonResponse(
-          makeStatus({
-            status: 'queued',
-            counters: makeCounters({ pages_visited: 3, requests_captured: 7 }),
-          }),
-        ),
+        sseResponse([
+          makeBatch(
+            1,
+            makeStatus({
+              status: 'queued',
+              counters: makeCounters({ pages_visited: 3, requests_captured: 7 }),
+            }),
+            makeGraph({ status: 'queued' }),
+          ),
+        ]),
       )
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'running' })));
+      .mockResolvedValueOnce(resumed.response);
 
     render(<App />);
     fireEvent.change(screen.getByLabelText('URL'), {
@@ -832,36 +1062,40 @@ describe('scan dashboard', () => {
     await flushAsync();
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-    });
-    await flushAsync();
-
     const region = progressRegion();
     const alert = within(region).getByRole('alert');
     expect(within(alert).getByText('Connection problem')).toBeInTheDocument();
-    expect(within(alert).getByText(/Could not reach the backend API/)).toBeInTheDocument();
+    expect(within(alert).getByText(/ended unexpectedly/)).toBeInTheDocument();
     expect(within(region).getByText('Queued')).toBeInTheDocument();
     expect(within(region).getByText('3')).toBeInTheDocument();
     expect(within(region).getByText('7')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
 
     fireEvent.click(within(region).getByRole('button', { name: 'Retry' }));
     await flushAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/scans/scan-1/events');
+    expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('Last-Event-ID')).toBe('1');
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await act(async () => {
+      resumed.emit(
+        makeBatch(
+          2,
+          makeStatus({ status: 'running' }),
+          makeGraph({ status: 'running' }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    await flushAsync();
+
     expect(within(region).queryByText('Connection problem')).not.toBeInTheDocument();
     expect(within(region).getByText('Running')).toBeInTheDocument();
   });
 
-  it('cancels a running scan, shows the cancelling state, and stops after cancelled', async () => {
+  it('cancels a running scan, shows the cancelling state, and stops after the cancelled event', async () => {
     vi.useFakeTimers();
     const fetchMock = setupFetch();
+    const sse = controlledSse();
     const cancelResponse: ScanCancelResponse = {
       scan_id: 'scan-1',
       status: 'running',
@@ -869,11 +1103,8 @@ describe('scan dashboard', () => {
     };
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
-      .mockResolvedValueOnce(jsonResponse(makeStatus({ status: 'running' })))
+      .mockResolvedValueOnce(sse.response)
       .mockResolvedValueOnce(jsonResponse(cancelResponse))
-      .mockResolvedValueOnce(
-        jsonResponse(makeStatus({ status: 'cancelled', cancel_requested: true })),
-      )
       .mockResolvedValueOnce(jsonResponse(makeIntelligence({ status: 'cancelled' })))
       .mockResolvedValueOnce(jsonResponse(makePerformance({ status: 'cancelled' })))
       .mockResolvedValueOnce(jsonResponse(makeGraph({ status: 'cancelled' })))
@@ -885,6 +1116,18 @@ describe('scan dashboard', () => {
       target: { value: 'http://127.0.0.1:8001/' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+
+    await act(async () => {
+      sse.emit(
+        makeBatch(
+          1,
+          makeStatus({ status: 'running' }),
+          makeGraph({ status: 'running' }),
+        ),
+      );
+      await Promise.resolve();
+    });
     await flushAsync();
 
     const region = progressRegion();
@@ -904,7 +1147,14 @@ describe('scan dashboard', () => {
     ).toBeInTheDocument();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      sse.emit(
+        makeBatch(
+          2,
+          makeStatus({ status: 'cancelled', cancel_requested: true }),
+          makeGraph({ status: 'cancelled' }),
+        ),
+      );
+      await Promise.resolve();
     });
     await flushAsync();
 
@@ -914,21 +1164,20 @@ describe('scan dashboard', () => {
       within(region).queryByRole('button', { name: 'Cancelling…' }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start scan' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(9);
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1');
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/intelligence');
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/performance');
-    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
-    expect(fetchMock.mock.calls[7]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
-    expect(fetchMock.mock.calls[8]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/scans/scan-1/intelligence');
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('/api/scans/scan-1/performance');
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('/api/scans/scan-1/graph?view=overview');
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('/api/scans/scan-1/pages?limit=500&offset=0');
+    expect(fetchMock.mock.calls[7]?.[0]).toBe('/api/scans/scan-1/requests?limit=25&offset=0');
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+      await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(9);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
   });
 
-  it('shows a failed gate scan, renders untrusted values as plain text, and stops polling', async () => {
+  it('shows a failed gate scan, renders untrusted values as plain text, and stops streaming', async () => {
     vi.useFakeTimers();
     const fetchMock = setupFetch();
     const maliciousWarning = '<script>window.__xss = 1</script> warning';
@@ -945,7 +1194,7 @@ describe('scan dashboard', () => {
         ),
       )
       .mockResolvedValueOnce(
-        jsonResponse(
+        completedSseResponse(
           makeStatus({
             status: 'failed',
             start_url: 'http://example.com/?q=<img src=x onerror="window.__xss = 3">',
@@ -991,7 +1240,7 @@ describe('scan dashboard', () => {
     ).toBeInTheDocument();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
+      await vi.advanceTimersByTimeAsync(5000);
     });
     expect(fetchMock).toHaveBeenCalledTimes(7);
   });

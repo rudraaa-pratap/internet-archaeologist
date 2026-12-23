@@ -140,6 +140,26 @@ export interface ScanGraphResponse {
   edges: GraphEdge[];
 }
 
+/** One typed event inside an SSE scan batch (Phase 8c/8d). */
+export interface ScanStatusStreamEvent {
+  type: 'scan_status';
+  data: ScanStatusResponse;
+}
+
+export interface ScanGraphStreamEvent {
+  type: 'graph';
+  data: ScanGraphResponse;
+}
+
+export type ScanStreamEvent = ScanStatusStreamEvent | ScanGraphStreamEvent;
+
+/** Mirror of backend SSE batch payload (`GET /api/scans/{scan_id}/events`). */
+export interface ScanEventBatch {
+  scan_id: string;
+  seq: number;
+  events: ScanStreamEvent[];
+}
+
 /** Mirror of backend RequestOut. */
 export interface CapturedRequest {
   id: number;

@@ -25,6 +25,7 @@ import {
 interface GraphViewProps {
   scanId: string | null;
   scanStatus: ScanStatus | null;
+  liveGraph?: ScanGraphResponse | null;
   selectedEdgeId?: number | null;
   onSelectEdge?: (edgeId: number) => void;
 }
@@ -60,6 +61,7 @@ function GraphLegend() {
 export function GraphView({
   scanId,
   scanStatus,
+  liveGraph = null,
   selectedEdgeId = null,
   onSelectEdge,
 }: GraphViewProps) {
@@ -160,23 +162,29 @@ export function GraphView({
     retryToken,
   ]);
 
-  const searchTerm = searchQuery.trim();
-  const searchMatchIds = useMemo(() => {
-    if (graph === null || searchTerm.length === 0) {
-      return null;
-    }
-    return findMatchingNodeIds(graph.nodes, searchTerm);
-  }, [graph, searchTerm]);
-
-  const searchResults = useMemo(() => {
-    if (graph === null || searchMatchIds === null || searchMatchIds.size === 0) {
-      return [];
-    }
-    return graph.nodes.filter((node) => searchMatchIds.has(node.id));
-  }, [graph, searchMatchIds]);
-
   const showLoading = loading || (canFetch && graph === null && error === null);
   const loadedGraph = showLoading || error !== null ? null : graph;
+  const liveOverviewGraph =
+    scanId !== null && !terminal && liveGraph !== null && liveGraph.nodes.length > 0
+      ? liveGraph
+      : null;
+  const displayedGraph = terminal ? loadedGraph : liveOverviewGraph;
+
+  const searchTerm = searchQuery.trim();
+  const searchMatchIds = useMemo(() => {
+    if (displayedGraph === null || searchTerm.length === 0) {
+      return null;
+    }
+    return findMatchingNodeIds(displayedGraph.nodes, searchTerm);
+  }, [displayedGraph, searchTerm]);
+
+  const searchResults = useMemo(() => {
+    if (displayedGraph === null || searchMatchIds === null || searchMatchIds.size === 0) {
+      return [];
+    }
+    return displayedGraph.nodes.filter((node) => searchMatchIds.has(node.id));
+  }, [displayedGraph, searchMatchIds]);
+
   const activeFilters =
     partyFilter !== 'all' || (viewMode === 'expanded' && resourceTypeFilter !== null);
   const resourceTypeOptions =
@@ -245,6 +253,82 @@ export function GraphView({
 
   const visibleSearchResults = searchResults.slice(0, MAX_SEARCH_RESULTS);
 
+  const renderGraphContent = (activeGraph: ScanGraphResponse) => (
+    <>
+      <div>
+        <label htmlFor="graph-search" className="block text-xs font-medium text-slate-700">
+          Search nodes
+        </label>
+        <input
+          id="graph-search"
+          type="search"
+          autoComplete="off"
+          placeholder="Search by title, URL, domain, or type"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+        />
+        {searchTerm.length > 0 && (
+          <div aria-live="polite" className="mt-2">
+            {searchResults.length === 0 ? (
+              <p className="text-sm text-slate-600">No nodes match “{searchTerm}”.</p>
+            ) : (
+              <>
+                <p className="text-xs text-slate-600">
+                  {searchResults.length} matching node
+                  {searchResults.length === 1 ? '' : 's'}.
+                </p>
+                <ul className="mt-1.5 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+                  {visibleSearchResults.map((node) => (
+                    <li key={node.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedNodeId(node.id)}
+                        className="max-w-full break-words rounded-md border border-slate-300 bg-white px-2 py-1 text-left text-xs text-slate-800 hover:bg-slate-50"
+                      >
+                        <span className="font-medium">{nodeDisplayLabel(node)}</span>{' '}
+                        <span className="text-slate-500">
+                          ({nodeTypeLabel(node.node_type)})
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {searchResults.length > visibleSearchResults.length && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Showing the first {MAX_SEARCH_RESULTS} matches. Refine the search to
+                    narrow them.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-2">
+          <GraphCanvas
+            graph={activeGraph}
+            selectedNodeId={selectedNodeId}
+            selectedEdgeId={selectedEdgeId}
+            searchMatchIds={searchMatchIds}
+            onSelectNode={setSelectedNodeId}
+            onSelectEdge={(edgeId) => onSelectEdge?.(edgeId)}
+          />
+          <GraphLegend />
+        </div>
+        <NodeDetails
+          graph={activeGraph}
+          selectedNodeId={selectedNodeId}
+          canExpandDomain={terminal}
+          onExpandDomain={handleExpandDomain}
+          onSelectEdge={(edgeId) => onSelectEdge?.(edgeId)}
+        />
+      </div>
+    </>
+  );
+
   return (
     <section
       aria-labelledby="graph-heading"
@@ -262,10 +346,11 @@ export function GraphView({
             Observed view of pages, domains, and resources.
           </p>
         </div>
-        {loadedGraph !== null && (
+        {displayedGraph !== null && (
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-            {loadedGraph.nodes.length} {loadedGraph.nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
-            {loadedGraph.edges.length} {loadedGraph.edges.length === 1 ? 'edge' : 'edges'}
+            {displayedGraph.nodes.length}{' '}
+            {displayedGraph.nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
+            {displayedGraph.edges.length} {displayedGraph.edges.length === 1 ? 'edge' : 'edges'}
           </span>
         )}
       </div>
@@ -275,9 +360,14 @@ export function GraphView({
       )}
 
       {scanId !== null && !terminal && (
-        <p role="status" className="mt-4 text-sm text-slate-600">
-          The graph is built when the scan finishes. Waiting for the scan to stop…
-        </p>
+        <div className="mt-4 space-y-4">
+          <p role="status" className="text-sm text-slate-600">
+            {displayedGraph === null
+              ? 'Live graph updates as pages are observed. Waiting for the first page…'
+              : 'Live overview graph — updating as pages are observed. Filters and expanded domains are available after the scan finishes.'}
+          </p>
+          {displayedGraph !== null && renderGraphContent(displayedGraph)}
+        </div>
       )}
 
       {scanId !== null && terminal && (
@@ -406,80 +496,8 @@ export function GraphView({
             </p>
           )}
 
-          {loadedGraph !== null && loadedGraph.nodes.length > 0 && (
-            <>
-              <div>
-                <label htmlFor="graph-search" className="block text-xs font-medium text-slate-700">
-                  Search nodes
-                </label>
-                <input
-                  id="graph-search"
-                  type="search"
-                  autoComplete="off"
-                  placeholder="Search by title, URL, domain, or type"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
-                />
-                {searchTerm.length > 0 && (
-                  <div aria-live="polite" className="mt-2">
-                    {searchResults.length === 0 ? (
-                      <p className="text-sm text-slate-600">No nodes match “{searchTerm}”.</p>
-                    ) : (
-                      <>
-                        <p className="text-xs text-slate-600">
-                          {searchResults.length} matching node
-                          {searchResults.length === 1 ? '' : 's'}.
-                        </p>
-                        <ul className="mt-1.5 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
-                          {visibleSearchResults.map((node) => (
-                            <li key={node.id}>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedNodeId(node.id)}
-                                className="max-w-full break-words rounded-md border border-slate-300 bg-white px-2 py-1 text-left text-xs text-slate-800 hover:bg-slate-50"
-                              >
-                                <span className="font-medium">{nodeDisplayLabel(node)}</span>{' '}
-                                <span className="text-slate-500">
-                                  ({nodeTypeLabel(node.node_type)})
-                                </span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                        {searchResults.length > visibleSearchResults.length && (
-                          <p className="mt-1 text-xs text-slate-500">
-                            Showing the first {MAX_SEARCH_RESULTS} matches. Refine the search to
-                            narrow them.
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-                <div className="space-y-2">
-                  <GraphCanvas
-                    graph={loadedGraph}
-                    selectedNodeId={selectedNodeId}
-                    selectedEdgeId={selectedEdgeId}
-                    searchMatchIds={searchMatchIds}
-                    onSelectNode={setSelectedNodeId}
-                    onSelectEdge={(edgeId) => onSelectEdge?.(edgeId)}
-                  />
-                  <GraphLegend />
-                </div>
-                <NodeDetails
-                  graph={loadedGraph}
-                  selectedNodeId={selectedNodeId}
-                  onExpandDomain={handleExpandDomain}
-                  onSelectEdge={(edgeId) => onSelectEdge?.(edgeId)}
-                />
-              </div>
-            </>
-          )}
+          {loadedGraph !== null && loadedGraph.nodes.length > 0 &&
+            renderGraphContent(loadedGraph)}
         </div>
       )}
     </section>
