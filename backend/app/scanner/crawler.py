@@ -11,7 +11,8 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
@@ -52,6 +53,8 @@ from app.scanner import url_policy
 from app.scanner.browser import BrowserSession, build_environment_metadata
 from app.scanner.collectors import PageRequestCollector
 from app.scanner.safe_observations import sanitize_dom_markers
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -141,6 +144,7 @@ async def crawl(
     browser_session: BrowserSession | None = None,
     should_cancel: Callable[[], bool] | None = None,
     cancel_event: asyncio.Event | None = None,
+    on_live_update: Callable[[], Awaitable[None]] | None = None,
     total_timeout_s: float = SCAN_TOTAL_TIMEOUT_S,
     allow_localhost: bool | None = None,
     allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
@@ -273,6 +277,16 @@ async def crawl(
 
     start_time = time.monotonic()
     deadline = start_time + max(0.001, float(total_timeout_s))
+
+    async def _notify_live_update() -> None:
+        if on_live_update is None:
+            return
+        try:
+            await on_live_update()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Live progress update callback failed for scan=%s", scan.id)
 
     owns_session = browser_session is None
     session = (
@@ -434,6 +448,7 @@ async def crawl(
 
             await _enqueue_candidate(scan.start_url, 0)
             db.commit()
+            await _notify_live_update()
 
             while queue:
                 # Between pages, should_cancel() is the only cancellation check.
@@ -475,6 +490,7 @@ async def crawl(
                     )
                     skipped_count += 1
                     db.commit()
+                    await _notify_live_update()
                     continue
 
                 safe_before = await url_policy.is_safe_url(
@@ -497,6 +513,7 @@ async def crawl(
                     )
                     skipped_count += 1
                     db.commit()
+                    await _notify_live_update()
                     continue
 
                 remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
@@ -513,6 +530,7 @@ async def crawl(
                     )
                     skipped_count += 1
                     db.commit()
+                    await _notify_live_update()
                     continue
 
                 throttle_stop = await _wait_for_host_throttle(real_url)
@@ -575,6 +593,7 @@ async def crawl(
                     )
                     failed_count += 1
                     db.commit()
+                    await _notify_live_update()
                     if time.monotonic() >= deadline:
                         timed_out_by_scan_budget = True
                     continue
@@ -600,6 +619,7 @@ async def crawl(
                     )
                     skipped_count += 1
                     db.commit()
+                    await _notify_live_update()
                     continue
 
                 if visit_result.navigation_error is not None or visit_result.final_url is None:
@@ -615,6 +635,7 @@ async def crawl(
                     )
                     failed_count += 1
                     db.commit()
+                    await _notify_live_update()
                     if time.monotonic() >= deadline:
                         timed_out_by_scan_budget = True
                     continue
@@ -635,6 +656,7 @@ async def crawl(
                     )
                     skipped_count += 1
                     db.commit()
+                    await _notify_live_update()
                     continue
 
                 # Re-validate the final post-redirect URL against scope, safety policy, and dedupe.
@@ -662,6 +684,7 @@ async def crawl(
                     )
                     skipped_count += 1
                     db.commit()
+                    await _notify_live_update()
                     continue
 
                 if not await _robots_allows(final_url, timeout_ms=page_timeout_ms):
@@ -679,6 +702,7 @@ async def crawl(
                     )
                     skipped_count += 1
                     db.commit()
+                    await _notify_live_update()
                     continue
 
                 if final_key in visited_final_keys:
@@ -696,6 +720,7 @@ async def crawl(
                     )
                     skipped_count += 1
                     db.commit()
+                    await _notify_live_update()
                     continue
 
                 visited_final_keys.add(final_key)
@@ -729,6 +754,7 @@ async def crawl(
                     await _enqueue_candidate(child_real_url, depth + 1)
 
                 db.commit()
+                await _notify_live_update()
 
         completed_loop = True
     finally:

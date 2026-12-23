@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Historical comparison, blast radius, and the AI assistant (post-MVP Phases 9–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs plus the 8b dashboard performance and waterfall UI are implemented; live progress streaming and remaining performance UI follow in Parts 8c–8d.
+- Historical comparison, blast radius, and the AI assistant (post-MVP Phases 9–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, and 8c live progress streaming/live overview graph snapshots are implemented; the live-streaming frontend migration follows in Part 8d.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -469,4 +469,21 @@ Run the Phase 8b frontend tests and production build from `frontend/`:
 ```bash
 npm test
 npm run build
+```
+
+### Part 8c: Live progress SSE and live overview graph snapshots (implemented)
+- `backend/app/live_events.py` adds an in-process, per-scan Server-Sent Events broker with a bounded sequence-numbered history (500 batches) and subscriber fan-out.
+- Each batch is `{scan_id, seq, events}` where `seq` is a monotonically increasing per-scan integer and `events` contains:
+  - `{"type": "scan_status", "data": <ScanStatusResponse>}`
+  - `{"type": "graph", "data": <ScanGraphResponse overview>}` (pages + domains and their `PAGE_LINKS_TO` / `DOMAIN_USED_BY_PAGE` edges only)
+- `GET /api/scans/{scan_id}/events` streams SSE frames with `id: <seq>`, `event: scan_batch`, and `data: <batch JSON>`. The response uses `text/event-stream`, `Cache-Control: no-cache`, and `X-Accel-Buffering: no`; a `: keep-alive` comment is emitted every `SSE_HEARTBEAT_INTERVAL_S` (15s) while idle.
+- Reconnecting clients resume after their last sequence using the standard `Last-Event-ID` header or the `last_event_id` query parameter (query takes precedence). Missed batches are replayed from the bounded history; a client already caught up to a closed terminal channel receives no events and the stream closes immediately. Unknown scans return `404 SCAN_NOT_FOUND`. Legacy/seeded scans without a channel stream one current snapshot; terminal scans then close.
+- The stream publishes the initial `queued` snapshot on scan creation, a `running` snapshot when the crawl starts, a refreshed snapshot after each page outcome commit in the crawler, and a final terminal snapshot (including completed graph) on completed, cancelled, and failed paths before closing the channel. Live refresh rebuilds domains and graph off the event loop (bounded by the existing build timeouts) and failures are logged without failing or delaying the scan; terminal snapshots are published only after the scan's derived data has been built.
+- `rebuild_graph_for_scan` now synchronizes `nodes`/`edges` in place: existing stable keys and edge `(source, target, relation)` triples keep their row IDs across live snapshots while stale rows are deleted and new rows are inserted, so clients can merge graph updates without losing node/edge identity.
+- Deleting a scan, retention purging, terminal close, client disconnect, and cancellation all unsubscribe/close affected channels. Existing `GET /api/scans/{id}` remains available for direct status checks and compatibility.
+- Limits: the broker is in-memory and single-process only (not shared across workers or preserved across restarts), history is bounded to 500 batches per scan, and live graph payloads are the unfiltered overview graph; expanded-domain/resource graph views and filters continue to use `GET /api/scans/{id}/graph`. The frontend still polls in 8c; replacing polling with this stream is Part 8d.
+
+Run the Phase 8c tests from `backend/`:
+```bash
+python3 -m pytest -q tests/test_live_progress.py
 ```

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, status
-from sqlalchemy import delete, func, select
+from fastapi.responses import StreamingResponse
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.analysis.domains import domain_build_warnings
@@ -19,9 +21,18 @@ from app.config import (
     MAX_CONCURRENT_SCANS,
     PUBLIC_TARGETS_SCAN_WARNING,
     RETENTION_DAYS,
+    SSE_HEARTBEAT_INTERVAL_S,
     is_public_targets_enabled,
 )
 from app.db import SessionLocal, get_db
+from app.live_events import (
+    EVENT_BATCH_TYPE,
+    TERMINAL_SCAN_STATUSES,
+    ScanEventBroker,
+    build_scan_event_payload,
+    build_scan_status_response,
+    publish_scan_update,
+)
 from app.models import (
     Domain,
     Edge,
@@ -37,7 +48,6 @@ from app.scanner.url_policy import validate_public_target_url, validate_target_u
 from app.schemas import (
     ScanCancelResponse,
     ScanConfigOut,
-    ScanCountersOut,
     ScanCreateResponse,
     ScanDeleteResponse,
     ScanRequest,
@@ -180,6 +190,10 @@ def purge_expired_scans(
             _delete_scan_rows(db, scan_id)
         if expired_ids:
             db.commit()
+            broker = getattr(app.state, "scan_event_broker", None)
+            if broker is not None:
+                for scan_id in expired_ids:
+                    broker.drop(scan_id)
         return len(expired_ids)
 
 
@@ -223,6 +237,10 @@ def _ensure_public_targets_warning(scan: Scan) -> None:
 async def run_scan_background(app: FastAPI, scan_id: str) -> None:
     """Execute a queued scan in its own DB session and always release the concurrency slot."""
     coordinator: ScanCoordinator = app.state.scan_coordinator
+    broker: ScanEventBroker = getattr(app.state, "scan_event_broker", None)
+    if broker is None:
+        broker = ScanEventBroker()
+        app.state.scan_event_broker = broker
     cancel_event = coordinator.register_cancel_event(scan_id, asyncio.get_running_loop())
 
     try:
@@ -230,6 +248,7 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
             scan = db.get(Scan, scan_id)
             if scan is None:
                 return
+            engine = db.get_bind()
 
             _ensure_public_targets_warning(scan)
             if scan.environment_json is None:
@@ -242,6 +261,10 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 await _build_derived_before_finalize(db, scan)
                 scan.finished_at = datetime.now(timezone.utc)
                 db.commit()
+                coordinator.release(scan_id)
+                await publish_scan_update(
+                    broker, engine, scan_id, refresh_graph=False, terminal=True
+                )
                 return
 
             resolver = getattr(app.state, "host_resolver", None)
@@ -261,12 +284,19 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 await _build_derived_before_finalize(db, scan)
                 scan.finished_at = now
                 db.commit()
+                coordinator.release(scan_id)
+                await publish_scan_update(
+                    broker, engine, scan_id, refresh_graph=False, terminal=True
+                )
                 return
 
             scan.status = "running"
             if scan.started_at is None:
                 scan.started_at = datetime.now(timezone.utc)
             db.commit()
+            await publish_scan_update(
+                broker, engine, scan_id, refresh_graph=False, terminal=False
+            )
 
             def _should_cancel() -> bool:
                 if cancel_event is not None and cancel_event.is_set():
@@ -275,12 +305,22 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                     row = check_db.get(Scan, scan_id)
                     return bool(row is not None and row.cancel_requested)
 
+            async def _on_live_update() -> None:
+                await publish_scan_update(
+                    broker, engine, scan_id, refresh_graph=True, terminal=False
+                )
+
             await coordinator.crawl_fn(
                 scan,
                 db,
                 should_cancel=_should_cancel,
                 cancel_event=cancel_event,
                 resolver=resolver,
+                on_live_update=_on_live_update,
+            )
+            coordinator.release(scan_id)
+            await publish_scan_update(
+                broker, engine, scan_id, refresh_graph=False, terminal=True
             )
     except asyncio.CancelledError:
         with open_app_db_session(app) as err_db:
@@ -296,6 +336,17 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                     ]
                 scan.finished_at = datetime.now(timezone.utc)
                 err_db.commit()
+                coordinator.release(scan_id)
+                try:
+                    await publish_scan_update(
+                        broker,
+                        err_db.get_bind(),
+                        scan_id,
+                        refresh_graph=False,
+                        terminal=True,
+                    )
+                except asyncio.CancelledError:
+                    broker.close(scan_id)
         raise
     except Exception as exc:
         with open_app_db_session(app) as err_db:
@@ -308,8 +359,17 @@ async def run_scan_background(app: FastAPI, scan_id: str) -> None:
                 await _build_derived_before_finalize(err_db, scan)
                 scan.finished_at = datetime.now(timezone.utc)
                 err_db.commit()
+                coordinator.release(scan_id)
+                await publish_scan_update(
+                    broker,
+                    err_db.get_bind(),
+                    scan_id,
+                    refresh_graph=False,
+                    terminal=True,
+                )
     finally:
         coordinator.release(scan_id)
+        broker.close(scan_id)
 
 
 async def _launch_scan_task(app: FastAPI, scan_id: str) -> None:
@@ -323,6 +383,73 @@ async def _launch_scan_task(app: FastAPI, scan_id: str) -> None:
     except Exception:
         coordinator.release(scan_id)
         raise
+
+
+def _get_event_broker(app: FastAPI) -> ScanEventBroker:
+    broker: ScanEventBroker | None = getattr(app.state, "scan_event_broker", None)
+    if broker is None:
+        broker = ScanEventBroker()
+        app.state.scan_event_broker = broker
+    return broker
+
+
+def _format_sse_batch(batch: dict[str, object]) -> str:
+    payload = json.dumps(batch, separators=(",", ":"), ensure_ascii=False)
+    return f"id: {batch['seq']}\nevent: {EVENT_BATCH_TYPE}\ndata: {payload}\n\n"
+
+
+def _batch_is_terminal(batch: dict[str, object]) -> bool:
+    events = batch.get("events")
+    if not isinstance(events, list):
+        return False
+    for event in events:
+        if not isinstance(event, dict) or event.get("type") != "scan_status":
+            continue
+        data = event.get("data")
+        if isinstance(data, dict) and data.get("status") in TERMINAL_SCAN_STATUSES:
+            return True
+    return False
+
+
+async def _scan_event_stream(
+    channel,
+    after_seq: int,
+) -> AsyncIterator[str]:
+    queue, replay, closed = channel.subscribe(after_seq)
+    try:
+        for batch in replay:
+            yield _format_sse_batch(batch)
+            if _batch_is_terminal(batch):
+                return
+        if closed:
+            return
+        while True:
+            try:
+                batch = await asyncio.wait_for(
+                    queue.get(), timeout=SSE_HEARTBEAT_INTERVAL_S
+                )
+            except asyncio.TimeoutError:
+                yield ": keep-alive\n\n"
+                continue
+            if batch is None:
+                return
+            yield _format_sse_batch(batch)
+            if _batch_is_terminal(batch):
+                return
+    finally:
+        channel.unsubscribe(queue)
+
+
+def _parse_last_event_id(request: Request, query_value: int | None) -> int:
+    if query_value is not None:
+        return max(0, query_value)
+    raw_header = request.headers.get("last-event-id")
+    if raw_header is None:
+        return 0
+    try:
+        return max(0, int(raw_header.strip()))
+    except ValueError:
+        return 0
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -384,6 +511,13 @@ async def create_scan(
                 coordinator.register_cancel_event(scan.id, asyncio.get_running_loop())
                 slot_taken = True
 
+        broker = _get_event_broker(request.app)
+        broker.ensure_channel(
+            scan.id,
+            initial_events=build_scan_event_payload(db, scan),
+            terminal=False,
+        )
+
         if coordinator.start_scans:
             background_tasks.add_task(_launch_scan_task, request.app, scan.id)
     except Exception:
@@ -410,65 +544,50 @@ def get_scan(scan_id: str, db: Session = Depends(get_db)) -> ScanStatusResponse:
             code="SCAN_NOT_FOUND",
             message=f"Scan '{scan_id}' was not found.",
         )
+    return build_scan_status_response(db, scan)
 
-    pages_visited = (
-        db.scalar(
-            select(func.count(Page.id)).where(Page.scan_id == scan.id, Page.status == "visited")
-        )
-        or 0
-    )
-    requests_captured = (
-        db.scalar(select(func.count(RequestRecord.id)).where(RequestRecord.scan_id == scan.id)) or 0
-    )
-    blocked_requests = (
-        db.scalar(
-            select(func.count(RequestRecord.id)).where(
-                RequestRecord.scan_id == scan.id, RequestRecord.blocked.is_(True)
+
+@router.get("/{scan_id}/events")
+async def stream_scan_events(
+    scan_id: str,
+    request: Request,
+    last_event_id: int | None = None,
+) -> StreamingResponse:
+    """Stream batched, sequence-numbered scan progress and graph snapshots as SSE."""
+    with open_app_db_session(request.app) as db:
+        scan = db.get(Scan, scan_id)
+        if scan is None:
+            raise ApiError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                code="SCAN_NOT_FOUND",
+                message=f"Scan '{scan_id}' was not found.",
             )
-        )
-        or 0
-    )
-    failed_requests = (
-        db.scalar(
-            select(func.count(RequestRecord.id)).where(
-                RequestRecord.scan_id == scan.id, RequestRecord.failed.is_(True)
+        broker = _get_event_broker(request.app)
+        channel = broker.get_channel(scan_id)
+        if channel is None:
+            terminal = scan.status in TERMINAL_SCAN_STATUSES
+            channel = broker.ensure_channel(
+                scan_id,
+                initial_events=build_scan_event_payload(db, scan),
+                terminal=terminal,
             )
-        )
-        or 0
-    )
-    domains_count = (
-        db.scalar(select(func.count(Domain.id)).where(Domain.scan_id == scan.id)) or 0
-    )
 
-    elapsed_ms: float | None = None
-    if scan.started_at is not None:
-        end_dt = _ensure_utc(scan.finished_at) if scan.finished_at is not None else datetime.now(timezone.utc)
-        elapsed_ms = max(0.0, (end_dt - _ensure_utc(scan.started_at)).total_seconds() * 1000.0)
-
-    return ScanStatusResponse(
-        scan_id=scan.id,
-        start_url=scan.start_url,
-        status=scan.status,
-        started_at=scan.started_at,
-        finished_at=scan.finished_at,
-        elapsed_ms=elapsed_ms,
-        counters=ScanCountersOut(
-            pages_visited=pages_visited,
-            requests_captured=requests_captured,
-            domains=domains_count,
-            blocked_requests=blocked_requests,
-            failed_requests=failed_requests,
-        ),
-        config=ScanConfigOut(**scan.config_json),
-        warnings=list(scan.warnings_json or []),
-        cancel_requested=scan.cancel_requested,
-        error=scan.error,
+    after_seq = _parse_last_event_id(request, last_event_id)
+    return StreamingResponse(
+        _scan_event_stream(channel, after_seq),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
 @router.delete("/{scan_id}", response_model=ScanDeleteResponse)
 def delete_scan(
     scan_id: str,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> ScanDeleteResponse:
     """Delete a terminal scan and all of its associated rows."""
@@ -487,6 +606,9 @@ def delete_scan(
         )
     _delete_scan_rows(db, scan_id)
     db.commit()
+    broker = getattr(request.app.state, "scan_event_broker", None)
+    if broker is not None:
+        broker.drop(scan_id)
     return ScanDeleteResponse(scan_id=scan_id, deleted=True)
 
 

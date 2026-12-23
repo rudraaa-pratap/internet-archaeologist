@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import config
@@ -345,7 +345,12 @@ def build_graph_data(
 
 
 def rebuild_graph_for_scan(db: Session, scan: Scan) -> GraphBuildResult:
-    """Delete and rebuild this scan's ``nodes`` and ``edges`` in one transaction."""
+    """Synchronize this scan's ``nodes`` and ``edges`` in one transaction.
+
+    Existing rows with the same node ``stable_key`` or edge
+    ``(source, target, relation)`` are updated in place so their ids stay stable
+    across live rebuilds; stale rows are removed and missing rows are inserted.
+    """
     pages = db.scalars(
         select(Page).where(Page.scan_id == scan.id).order_by(Page.id.asc())
     ).all()
@@ -361,28 +366,74 @@ def rebuild_graph_for_scan(db: Session, scan: Scan) -> GraphBuildResult:
     data = build_graph_data(scan, pages, requests, domains)
 
     try:
-        db.execute(delete(Edge).where(Edge.scan_id == scan.id))
-        db.execute(delete(Node).where(Node.scan_id == scan.id))
+        existing_nodes = {
+            node.stable_key: node
+            for node in db.scalars(
+                select(Node).where(Node.scan_id == scan.id).order_by(Node.id.asc())
+            ).all()
+        }
+        existing_edges = db.scalars(
+            select(Edge).where(Edge.scan_id == scan.id).order_by(Edge.id.asc())
+        ).all()
+        node_key_by_id = {node.id: node.stable_key for node in existing_nodes.values()}
+        existing_edges_by_key: dict[tuple[str, str, str], Edge] = {}
+        edge_key_by_edge_id: dict[int, tuple[str, str, str] | None] = {}
+        for edge in existing_edges:
+            source_key = node_key_by_id.get(edge.source_id)
+            target_key = node_key_by_id.get(edge.target_id)
+            if source_key is None or target_key is None:
+                edge_key_by_edge_id[edge.id] = None
+                continue
+            key = (source_key, target_key, edge.relation)
+            edge_key_by_edge_id[edge.id] = key
+            existing_edges_by_key[key] = edge
+
+        desired_node_keys = {spec.stable_key for spec in data.nodes}
+        desired_edge_keys = {
+            (spec.source_key, spec.target_key, spec.relation) for spec in data.edges
+        }
+
+        for edge in existing_edges:
+            key = edge_key_by_edge_id.get(edge.id)
+            if key is None or key not in desired_edge_keys:
+                db.delete(edge)
+        db.flush()
+        for key, node in existing_nodes.items():
+            if key not in desired_node_keys:
+                db.delete(node)
+        db.flush()
 
         node_rows: dict[str, Node] = {}
+        new_nodes: list[Node] = []
         for spec in data.nodes:
-            row = Node(
-                scan_id=scan.id,
-                node_type=spec.node_type,
-                stable_key=spec.stable_key,
-                label=spec.label,
-                metadata_json=dict(spec.metadata),
-            )
-            db.add(row)
+            row = existing_nodes.get(spec.stable_key)
+            if row is None:
+                row = Node(
+                    scan_id=scan.id,
+                    node_type=spec.node_type,
+                    stable_key=spec.stable_key,
+                    label=spec.label,
+                    metadata_json=dict(spec.metadata),
+                )
+                new_nodes.append(row)
+            else:
+                row.node_type = spec.node_type
+                row.label = spec.label
+                row.metadata_json = dict(spec.metadata)
             node_rows[spec.stable_key] = row
+        if new_nodes:
+            db.add_all(new_nodes)
         db.flush()
 
         edge_rows: list[Edge] = []
+        new_edges: list[Edge] = []
         for spec in data.edges:
             source = node_rows[spec.source_key]
             target = node_rows[spec.target_key]
-            edge_rows.append(
-                Edge(
+            key = (spec.source_key, spec.target_key, spec.relation)
+            row = existing_edges_by_key.get(key)
+            if row is None:
+                row = Edge(
                     scan_id=scan.id,
                     source_id=source.id,
                     target_id=target.id,
@@ -391,8 +442,16 @@ def rebuild_graph_for_scan(db: Session, scan: Scan) -> GraphBuildResult:
                     evidence_page_id=spec.evidence_page_id,
                     metadata_json=dict(spec.metadata),
                 )
-            )
-        db.add_all(edge_rows)
+                new_edges.append(row)
+            else:
+                row.source_id = source.id
+                row.target_id = target.id
+                row.request_id = spec.request_id
+                row.evidence_page_id = spec.evidence_page_id
+                row.metadata_json = dict(spec.metadata)
+            edge_rows.append(row)
+        if new_edges:
+            db.add_all(new_edges)
         db.commit()
     except Exception:
         db.rollback()

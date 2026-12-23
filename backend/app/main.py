@@ -24,6 +24,7 @@ from app.api.scans import (
 )
 from app.config import RETENTION_CLEANUP_INTERVAL_S, is_public_targets_enabled
 from app.db import init_db
+from app.live_events import ScanEventBroker
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,7 @@ def create_app(*, start_scans: bool = True) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.scan_coordinator = ScanCoordinator(start_scans=start_scans)
+    application.state.scan_event_broker = ScanEventBroker()
 
     @application.exception_handler(ApiError)
     async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
