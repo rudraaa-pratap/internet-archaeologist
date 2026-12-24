@@ -2,7 +2,7 @@
 
 An evidence-backed website investigation tool that launches an isolated headless browser, runs a bounded same-origin crawl, captures observed network requests, and builds an interactive page–domain–resource graph.
 
-> **Scope note:** This project implements the MVP (Phases 0–6 of `guide.pdf`) plus post-MVP Phases 7 and 8. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and evidence UI plus Phase 8 performance findings, waterfall, and live SSE progress are implemented; Phase 9a scan history and environment metadata are implemented below. See `RELEASE_NOTES.md` for release status, verification results, and remaining clean-machine Docker checks.
+> **Scope note:** This project implements the MVP (Phases 0–6 of `guide.pdf`) plus post-MVP Phases 7 and 8. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and evidence UI plus Phase 8 performance findings, waterfall, and live SSE progress are implemented; Phase 9a scan history and environment metadata are implemented; 9b comparison engine is implemented below. See `RELEASE_NOTES.md` for release status, verification results, and remaining clean-machine Docker checks.
 >
 > **MVP release status:** Local fixture verification passes. Docker build/run and the clean-machine checklist still need to be executed on a Docker host; public-target scanning remains off by default and blocked until that checklist passes. See `RELEASE_NOTES.md`.
 
@@ -540,4 +540,26 @@ Run the Phase 9a tests from `backend/`:
 python3 -m pytest -q tests/test_phase9a_history.py
 ```
 
-Phase 9a has no frontend changes; scan history UI, comparison (9b–9c), and blast radius (9d–9e) are pending.
+Phase 9a has no frontend changes; scan history UI and blast radius (9d–9e) are pending.
+
+### Part 9b: Pure comparison engine (implemented)
+- Added `backend/app/analysis/comparison.py`: a deterministic, offline comparison of two stored scans with no network or database calls (`build_scan_comparison(base, candidate)` over `ScanSnapshot` inputs).
+- Entities use the graph's stable-key vocabulary:
+  - pages: `page:<norm_key>` (in-scope page rows)
+  - domains: `domain:<registrable_domain>` (hostname fallback when no domain row exists)
+  - resources: `resource:<normalized redacted URL>` (non-document requests only)
+- Each section reports sorted `added`, `removed`, and `retained` items; retained items include explicit attribute changes (with integer deltas where numeric):
+  - pages: redacted URL, title, depth, status, request count, status mix, resource count/types
+  - domains: hostnames, first-party flag, request count, status mix
+  - resources: hostname, registrable domain, first-party flag, resource types, methods (uppercased), request count, status mix
+- Status mixes count HTTP status codes plus exclusive `blocked`, `failed`, `unfinished`, and `unknown` buckets; `blocked`/`failed`/`unfinished` take precedence over HTTP status codes. Document requests count toward page request/status attributes but not resource keys. `data:`, `blob:`, `about:`, and malformed URLs are skipped for domain/resource aggregation while still counting toward page request totals.
+- Comparability warnings (structured `code`, `field`, `message`) never suppress differences: `START_ORIGIN_MISMATCH` / `START_URL_MISMATCH`, per-field `CONFIG_MISMATCH`, `SCAN_NOT_COMPLETED`, per-field `ENVIRONMENT_MISMATCH` (or one warning when environment metadata is missing for one scan), `ROBOTS_EXCLUSION`, and `POSSIBLE_TRUNCATION` when visited pages reach `max_pages`. `comparable` is `True` only when no warnings were raised.
+- Added a static `COMPARISON_LIMITATIONS` statement noting the comparison is derived from captured observations only and not evidence of site change, security, or privacy.
+- Added `backend/tests/test_comparison.py` covering identical snapshots, known added/removed/retained differences, status mix precedence, request/document/resource accounting, redaction, URL normalization keys, input-order determinism, and every warning category.
+
+Run the Phase 9b tests from `backend/`:
+```bash
+python3 -m pytest -q tests/test_comparison.py
+```
+
+Comparison API (`GET /api/scans/{id}/compare`), golden fixture, and UI are pending (9c).
