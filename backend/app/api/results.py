@@ -10,6 +10,15 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.analysis.comparison import (
+    DomainAttributes,
+    PageAttributes,
+    ResourceAttributes,
+    ScanComparison,
+    ScanSnapshot,
+    StatusMix,
+    build_scan_comparison,
+)
 from app.analysis.graph_builder import extract_hostname
 from app.analysis.intelligence.api_patterns import ApiPatternCluster, cluster_api_requests
 from app.analysis.intelligence.categories import (
@@ -37,14 +46,22 @@ from app.models import (
 from app.schemas import (
     ApiPatternClusterOut,
     ApiStatusCountOut,
+    AttributeChangeOut,
     CategoryDomainEvidenceOut,
+    ComparabilityWarningOut,
+    ComparisonSummaryOut,
+    DomainAttributesOut,
+    DomainComparisonSectionOut,
     DomainOut,
+    EntityDiffCountsOut,
     ExportGraphOut,
     ExportIntelligenceOut,
     ExportPerformanceOut,
     ExportScanMetaOut,
     GraphEdgeOut,
     GraphNodeOut,
+    PageAttributesOut,
+    PageComparisonSectionOut,
     PageOut,
     PagePerformanceSummaryOut,
     PageWaterfallResponse,
@@ -56,12 +73,20 @@ from app.schemas import (
     PerformanceRequestEvidenceOut,
     PerformanceThresholdsOut,
     RequestOut,
+    ResourceAttributesOut,
+    ResourceComparisonSectionOut,
+    RetainedDomainOut,
+    RetainedPageOut,
+    RetainedResourceOut,
+    ScanComparisonResponse,
     ScanExportResponse,
     ScanGraphResponse,
     ScanIntelligenceResponse,
     ScanPagesResponse,
     ScanPerformanceResponse,
     ScanRequestsResponse,
+    StatusMixHttpCountOut,
+    StatusMixOut,
     TechnologyDetectionOut,
     TechnologyEvidenceOut,
     ThirdPartyCategoryOut,
@@ -965,3 +990,184 @@ def export_scan(
             request_rows=[req for req, _, _ in request_rows],
         ),
     )
+
+
+def _load_scan_snapshot(db: Session, scan: Scan) -> ScanSnapshot:
+    pages = db.scalars(
+        select(Page).where(Page.scan_id == scan.id).order_by(Page.id.asc())
+    ).all()
+    requests = db.scalars(
+        select(RequestRecord)
+        .where(RequestRecord.scan_id == scan.id)
+        .order_by(RequestRecord.id.asc())
+    ).all()
+    domains = db.scalars(
+        select(Domain).where(Domain.scan_id == scan.id).order_by(Domain.id.asc())
+    ).all()
+    return ScanSnapshot(scan=scan, pages=pages, requests=requests, domains=domains)
+
+
+def _status_mix_out(mix: StatusMix) -> StatusMixOut:
+    return StatusMixOut(
+        http_status_counts=[
+            StatusMixHttpCountOut(status_code=code, count=count)
+            for code, count in mix.http_status_counts
+        ],
+        blocked=mix.blocked,
+        failed=mix.failed,
+        unfinished=mix.unfinished,
+        unknown=mix.unknown,
+    )
+
+
+def _page_attributes_out(item: PageAttributes) -> PageAttributesOut:
+    return PageAttributesOut(
+        stable_key=item.stable_key,
+        url=item.url,
+        title=item.title,
+        depth=item.depth,
+        status=item.status,
+        request_count=item.request_count,
+        status_mix=_status_mix_out(item.status_mix),
+        resource_count=item.resource_count,
+        resource_types=list(item.resource_types),
+    )
+
+
+def _domain_attributes_out(item: DomainAttributes) -> DomainAttributesOut:
+    return DomainAttributesOut(
+        stable_key=item.stable_key,
+        registrable_domain=item.registrable_domain,
+        hostnames=list(item.hostnames),
+        is_first_party=item.is_first_party,
+        request_count=item.request_count,
+        status_mix=_status_mix_out(item.status_mix),
+    )
+
+
+def _resource_attributes_out(item: ResourceAttributes) -> ResourceAttributesOut:
+    return ResourceAttributesOut(
+        stable_key=item.stable_key,
+        norm_key=item.norm_key,
+        hostname=item.hostname,
+        registrable_domain=item.registrable_domain,
+        is_first_party=item.is_first_party,
+        resource_types=list(item.resource_types),
+        methods=list(item.methods),
+        request_count=item.request_count,
+        status_mix=_status_mix_out(item.status_mix),
+    )
+
+
+def _attribute_change_value(value: Any) -> Any:
+    if isinstance(value, tuple):
+        return [_attribute_change_value(item) for item in value]
+    return value
+
+
+def _attribute_changes_out(changes: tuple[Any, ...]) -> list[AttributeChangeOut]:
+    return [
+        AttributeChangeOut(
+            attribute=change.attribute,
+            base=_attribute_change_value(change.base),
+            candidate=_attribute_change_value(change.candidate),
+            delta=change.delta,
+        )
+        for change in changes
+    ]
+
+
+def _scan_comparison_response(comparison: ScanComparison) -> ScanComparisonResponse:
+    return ScanComparisonResponse(
+        base_scan_id=comparison.base_scan_id,
+        candidate_scan_id=comparison.candidate_scan_id,
+        comparable=comparison.comparable,
+        warnings=[
+            ComparabilityWarningOut(
+                code=warning.code,
+                field=warning.field,
+                message=warning.message,
+            )
+            for warning in comparison.warnings
+        ],
+        summary=ComparisonSummaryOut(
+            pages=EntityDiffCountsOut(
+                added=comparison.summary.pages.added,
+                removed=comparison.summary.pages.removed,
+                retained=comparison.summary.pages.retained,
+                changed=comparison.summary.pages.changed,
+            ),
+            domains=EntityDiffCountsOut(
+                added=comparison.summary.domains.added,
+                removed=comparison.summary.domains.removed,
+                retained=comparison.summary.domains.retained,
+                changed=comparison.summary.domains.changed,
+            ),
+            resources=EntityDiffCountsOut(
+                added=comparison.summary.resources.added,
+                removed=comparison.summary.resources.removed,
+                retained=comparison.summary.resources.retained,
+                changed=comparison.summary.resources.changed,
+            ),
+        ),
+        pages=PageComparisonSectionOut(
+            added=[_page_attributes_out(item) for item in comparison.pages.added],
+            removed=[_page_attributes_out(item) for item in comparison.pages.removed],
+            retained=[
+                RetainedPageOut(
+                    base=_page_attributes_out(item.base),
+                    candidate=_page_attributes_out(item.candidate),
+                    changes=_attribute_changes_out(item.changes),
+                )
+                for item in comparison.pages.retained
+            ],
+        ),
+        domains=DomainComparisonSectionOut(
+            added=[_domain_attributes_out(item) for item in comparison.domains.added],
+            removed=[_domain_attributes_out(item) for item in comparison.domains.removed],
+            retained=[
+                RetainedDomainOut(
+                    base=_domain_attributes_out(item.base),
+                    candidate=_domain_attributes_out(item.candidate),
+                    changes=_attribute_changes_out(item.changes),
+                )
+                for item in comparison.domains.retained
+            ],
+        ),
+        resources=ResourceComparisonSectionOut(
+            added=[_resource_attributes_out(item) for item in comparison.resources.added],
+            removed=[_resource_attributes_out(item) for item in comparison.resources.removed],
+            retained=[
+                RetainedResourceOut(
+                    base=_resource_attributes_out(item.base),
+                    candidate=_resource_attributes_out(item.candidate),
+                    changes=_attribute_changes_out(item.changes),
+                )
+                for item in comparison.resources.retained
+            ],
+        ),
+        limitations=comparison.limitations,
+    )
+
+
+@router.get("/{scan_id}/compare", response_model=ScanComparisonResponse)
+def compare_scans(
+    scan_id: str,
+    base_scan_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> ScanComparisonResponse:
+    """Compare a candidate scan against a stored baseline scan by stable entity keys."""
+    if base_scan_id is None or not base_scan_id.strip():
+        raise ApiError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BASE_SCAN_REQUIRED",
+            message="The 'base_scan_id' query parameter is required.",
+        )
+
+    candidate_scan = _get_scan_or_404(db, scan_id)
+    base_scan = _get_scan_or_404(db, base_scan_id.strip())
+    comparison = build_scan_comparison(
+        _load_scan_snapshot(db, base_scan),
+        _load_scan_snapshot(db, candidate_scan),
+    )
+    return _scan_comparison_response(comparison)

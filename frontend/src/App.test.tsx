@@ -56,6 +56,7 @@ import type {
   GraphEdge,
   GraphNode,
   ScanCancelResponse,
+  ScanComparisonResponse,
   ScanConfig,
   ScanCounters,
   ScanCreateResponse,
@@ -1243,5 +1244,84 @@ describe('scan dashboard', () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it('compares the finished active scan against a baseline scan in the Time Machine panel', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    const comparison: ScanComparisonResponse = {
+      base_scan_id: 'scan-0',
+      candidate_scan_id: 'scan-1',
+      comparable: false,
+      warnings: [
+        {
+          code: 'CONFIG_MISMATCH',
+          field: 'config.max_pages',
+          message: "Crawl setting 'max_pages' differs between scans (10 vs 20).",
+        },
+      ],
+      summary: {
+        pages: { added: 1, removed: 0, retained: 1, changed: 0 },
+        domains: { added: 0, removed: 0, retained: 1, changed: 0 },
+        resources: { added: 0, removed: 0, retained: 0, changed: 0 },
+      },
+      pages: {
+        added: [
+          {
+            stable_key: 'page:http://127.0.0.1:8001/about',
+            url: 'http://127.0.0.1:8001/about',
+            title: 'About',
+            depth: 1,
+            status: 'visited',
+            request_count: 1,
+            status_mix: {
+              http_status_counts: [{ status_code: 200, count: 1 }],
+              blocked: 0,
+              failed: 0,
+              unfinished: 0,
+              unknown: 0,
+            },
+            resource_count: 0,
+            resource_types: [],
+          },
+        ],
+        removed: [],
+        retained: [],
+      },
+      domains: { added: [], removed: [], retained: [] },
+      resources: { added: [], removed: [], retained: [] },
+      limitations: 'Derived comparison of two stored scans only.',
+    };
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockResolvedValueOnce(completedSseResponse(makeStatus({ status: 'completed' })))
+      .mockResolvedValueOnce(jsonResponse(makeIntelligence()))
+      .mockResolvedValueOnce(jsonResponse(makePerformance()))
+      .mockResolvedValueOnce(jsonResponse(makeGraph()))
+      .mockResolvedValueOnce(jsonResponse(makePages()))
+      .mockResolvedValueOnce(jsonResponse(makeRequests()))
+      .mockResolvedValueOnce(jsonResponse(comparison));
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+
+    const compareSection = screen.getByRole('region', { name: 'Time Machine comparison' });
+    fireEvent.change(within(compareSection).getByLabelText('Baseline scan ID'), {
+      target: { value: 'scan-0' },
+    });
+    fireEvent.click(within(compareSection).getByRole('button', { name: 'Compare scans' }));
+    await flushAsync();
+
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock.mock.calls[7]?.[0]).toBe('/api/scans/scan-1/compare?base_scan_id=scan-0');
+    expect(within(compareSection).getByText('1 comparability warning')).toBeInTheDocument();
+    expect(
+      within(compareSection).getByText('http://127.0.0.1:8001/about'),
+    ).toBeInTheDocument();
   });
 });

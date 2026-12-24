@@ -442,3 +442,123 @@ class ScanExportResponse(BaseModel):
     graph: ExportGraphOut
     intelligence: ExportIntelligenceOut
     performance: ExportPerformanceOut
+
+
+class StatusMixHttpCountOut(BaseModel):
+    status_code: int
+    count: int
+
+
+class StatusMixOut(BaseModel):
+    http_status_counts: list[StatusMixHttpCountOut]
+    blocked: int
+    failed: int
+    unfinished: int
+    unknown: int
+
+
+class PageAttributesOut(BaseModel):
+    stable_key: str
+    url: str
+    title: str | None
+    depth: int
+    status: str
+    request_count: int
+    status_mix: StatusMixOut
+    resource_count: int
+    resource_types: list[str]
+
+
+class DomainAttributesOut(BaseModel):
+    stable_key: str
+    registrable_domain: str
+    hostnames: list[str]
+    is_first_party: bool
+    request_count: int
+    status_mix: StatusMixOut
+
+
+class ResourceAttributesOut(BaseModel):
+    stable_key: str
+    norm_key: str
+    hostname: str
+    registrable_domain: str
+    is_first_party: bool
+    resource_types: list[str]
+    methods: list[str]
+    request_count: int
+    status_mix: StatusMixOut
+
+
+class AttributeChangeOut(BaseModel):
+    attribute: str
+    base: Any
+    candidate: Any
+    delta: int | None = None
+
+
+class ComparabilityWarningOut(BaseModel):
+    code: str
+    field: str
+    message: str
+
+
+class RetainedPageOut(BaseModel):
+    base: PageAttributesOut
+    candidate: PageAttributesOut
+    changes: list[AttributeChangeOut]
+
+
+class RetainedDomainOut(BaseModel):
+    base: DomainAttributesOut
+    candidate: DomainAttributesOut
+    changes: list[AttributeChangeOut]
+
+
+class RetainedResourceOut(BaseModel):
+    base: ResourceAttributesOut
+    candidate: ResourceAttributesOut
+    changes: list[AttributeChangeOut]
+
+
+class PageComparisonSectionOut(BaseModel):
+    added: list[PageAttributesOut]
+    removed: list[PageAttributesOut]
+    retained: list[RetainedPageOut]
+
+
+class DomainComparisonSectionOut(BaseModel):
+    added: list[DomainAttributesOut]
+    removed: list[DomainAttributesOut]
+    retained: list[RetainedDomainOut]
+
+
+class ResourceComparisonSectionOut(BaseModel):
+    added: list[ResourceAttributesOut]
+    removed: list[ResourceAttributesOut]
+    retained: list[RetainedResourceOut]
+
+
+class EntityDiffCountsOut(BaseModel):
+    added: int
+    removed: int
+    retained: int
+    changed: int
+
+
+class ComparisonSummaryOut(BaseModel):
+    pages: EntityDiffCountsOut
+    domains: EntityDiffCountsOut
+    resources: EntityDiffCountsOut
+
+
+class ScanComparisonResponse(BaseModel):
+    base_scan_id: str
+    candidate_scan_id: str
+    comparable: bool
+    warnings: list[ComparabilityWarningOut]
+    summary: ComparisonSummaryOut
+    pages: PageComparisonSectionOut
+    domains: DomainComparisonSectionOut
+    resources: ResourceComparisonSectionOut
+    limitations: str

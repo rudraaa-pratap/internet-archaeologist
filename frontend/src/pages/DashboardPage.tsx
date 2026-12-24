@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toApiError, type ApiError } from '../api/errors';
 import { isAbortError } from '../api/guards';
 import { createScan } from '../api/scans';
+import { ComparisonPanel } from '../components/ComparisonPanel';
 import { EvidenceDrawer } from '../components/EvidenceDrawer';
 import { IntelligencePanel } from '../components/IntelligencePanel';
 import { PerformancePanel } from '../components/PerformancePanel';
@@ -169,6 +170,13 @@ export function DashboardPage() {
           onSelectRequest={(requestId) =>
             setEvidenceSelection({ kind: 'request', requestId })
           }
+        />
+
+        <ComparisonPanel
+          key={`comparison-${activeScan?.scanId ?? 'no-scan'}`}
+          scanId={activeScan?.scanId ?? null}
+          startUrl={scan?.start_url ?? activeScan?.startUrl ?? null}
+          scanStatus={scan?.status ?? null}
         />
 
         <EvidenceDrawer

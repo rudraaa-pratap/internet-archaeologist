@@ -1,0 +1,975 @@
+{
+  "base_scan_id": "<BASE_SCAN_ID>",
+  "candidate_scan_id": "<CANDIDATE_SCAN_ID>",
+  "comparable": true,
+  "domains": {
+    "added": [],
+    "removed": [],
+    "retained": [
+      {
+        "base": {
+          "hostnames": [
+            "127.0.0.1"
+          ],
+          "is_first_party": true,
+          "registrable_domain": "127.0.0.1",
+          "request_count": 22,
+          "stable_key": "domain:127.0.0.1",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 20,
+                "status_code": 200
+              },
+              {
+                "count": 1,
+                "status_code": 302
+              },
+              {
+                "count": 1,
+                "status_code": 404
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "candidate": {
+          "hostnames": [
+            "127.0.0.1"
+          ],
+          "is_first_party": true,
+          "registrable_domain": "127.0.0.1",
+          "request_count": 21,
+          "stable_key": "domain:127.0.0.1",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 20,
+                "status_code": 200
+              },
+              {
+                "count": 1,
+                "status_code": 302
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "changes": [
+          {
+            "attribute": "request_count",
+            "base": 22,
+            "candidate": 21,
+            "delta": -1
+          },
+          {
+            "attribute": "status_mix.http.404",
+            "base": 1,
+            "candidate": 0,
+            "delta": -1
+          }
+        ]
+      },
+      {
+        "base": {
+          "hostnames": [
+            "localhost"
+          ],
+          "is_first_party": false,
+          "registrable_domain": "localhost",
+          "request_count": 5,
+          "stable_key": "domain:localhost",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 5,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "candidate": {
+          "hostnames": [
+            "localhost"
+          ],
+          "is_first_party": false,
+          "registrable_domain": "localhost",
+          "request_count": 1,
+          "stable_key": "domain:localhost",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 1,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "changes": [
+          {
+            "attribute": "request_count",
+            "base": 5,
+            "candidate": 1,
+            "delta": -4
+          },
+          {
+            "attribute": "status_mix.http.200",
+            "base": 5,
+            "candidate": 1,
+            "delta": -4
+          }
+        ]
+      }
+    ]
+  },
+  "limitations": "Derived comparison of two stored scans' captured observations only. Added, removed, or changed keys do not establish that the site changed: differences may reflect different scan scopes or settings, crawl limits, robots.txt exclusions, blocked/failed/unfinished requests, dynamic content, third-party variability, session state, or approximate capture. Document requests count toward page request/status attributes but not resource keys. Blocked, failed, and unfinished states take precedence over HTTP status codes in status mixes. Only scans still retained by the server (default 7 days) can be compared. Environment metadata is operator-provided runtime information (region is not geolocation). This comparison is not a security or privacy assessment and does not cover blocked channels such as service workers, WebSockets, or non-proxied UDP/WebRTC.",
+  "pages": {
+    "added": [
+      {
+        "depth": 1,
+        "request_count": 2,
+        "resource_count": 1,
+        "resource_types": [
+          "stylesheet"
+        ],
+        "stable_key": "page:http://127.0.0.1:<PORT>/changelog",
+        "status": "visited",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 2,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Changelog — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/changelog"
+      }
+    ],
+    "removed": [
+      {
+        "depth": 1,
+        "request_count": 4,
+        "resource_count": 3,
+        "resource_types": [
+          "script",
+          "stylesheet"
+        ],
+        "stable_key": "page:http://127.0.0.1:<PORT>/contact",
+        "status": "visited",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 4,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Contact — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/contact"
+      }
+    ],
+    "retained": [
+      {
+        "base": {
+          "depth": 0,
+          "request_count": 8,
+          "resource_count": 7,
+          "resource_types": [
+            "fetch",
+            "image",
+            "script",
+            "stylesheet"
+          ],
+          "stable_key": "page:http://127.0.0.1:<PORT>/",
+          "status": "visited",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 7,
+                "status_code": 200
+              },
+              {
+                "count": 1,
+                "status_code": 404
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          },
+          "title": "Fixture Home — Internet Archaeologist",
+          "url": "http://127.0.0.1:<PORT>/"
+        },
+        "candidate": {
+          "depth": 0,
+          "request_count": 8,
+          "resource_count": 7,
+          "resource_types": [
+            "fetch",
+            "image",
+            "script",
+            "stylesheet"
+          ],
+          "stable_key": "page:http://127.0.0.1:<PORT>/",
+          "status": "visited",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 8,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          },
+          "title": "Fixture Home — Internet Archaeologist",
+          "url": "http://127.0.0.1:<PORT>/"
+        },
+        "changes": [
+          {
+            "attribute": "status_mix.http.200",
+            "base": 7,
+            "candidate": 8,
+            "delta": 1
+          },
+          {
+            "attribute": "status_mix.http.404",
+            "base": 1,
+            "candidate": 0,
+            "delta": -1
+          }
+        ]
+      },
+      {
+        "base": {
+          "depth": 1,
+          "request_count": 5,
+          "resource_count": 4,
+          "resource_types": [
+            "image",
+            "script",
+            "stylesheet"
+          ],
+          "stable_key": "page:http://127.0.0.1:<PORT>/about",
+          "status": "visited",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 5,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          },
+          "title": "About — Fixture Site",
+          "url": "http://127.0.0.1:<PORT>/about"
+        },
+        "candidate": {
+          "depth": 1,
+          "request_count": 4,
+          "resource_count": 3,
+          "resource_types": [
+            "image",
+            "script",
+            "stylesheet"
+          ],
+          "stable_key": "page:http://127.0.0.1:<PORT>/about",
+          "status": "visited",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 4,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          },
+          "title": "About — Fixture Site",
+          "url": "http://127.0.0.1:<PORT>/about"
+        },
+        "changes": [
+          {
+            "attribute": "request_count",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          },
+          {
+            "attribute": "status_mix.http.200",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          },
+          {
+            "attribute": "resource_count",
+            "base": 4,
+            "candidate": 3,
+            "delta": -1
+          }
+        ]
+      },
+      {
+        "base": {
+          "depth": 1,
+          "request_count": 5,
+          "resource_count": 4,
+          "resource_types": [
+            "image",
+            "script",
+            "stylesheet"
+          ],
+          "stable_key": "page:http://127.0.0.1:<PORT>/blog",
+          "status": "visited",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 5,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          },
+          "title": "Blog — Fixture Site",
+          "url": "http://127.0.0.1:<PORT>/blog"
+        },
+        "candidate": {
+          "depth": 1,
+          "request_count": 4,
+          "resource_count": 3,
+          "resource_types": [
+            "image",
+            "script",
+            "stylesheet"
+          ],
+          "stable_key": "page:http://127.0.0.1:<PORT>/blog",
+          "status": "visited",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 4,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          },
+          "title": "Blog — Fixture Site",
+          "url": "http://127.0.0.1:<PORT>/blog"
+        },
+        "changes": [
+          {
+            "attribute": "request_count",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          },
+          {
+            "attribute": "status_mix.http.200",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          },
+          {
+            "attribute": "resource_count",
+            "base": 4,
+            "candidate": 3,
+            "delta": -1
+          }
+        ]
+      },
+      {
+        "base": {
+          "depth": 1,
+          "request_count": 5,
+          "resource_count": 3,
+          "resource_types": [
+            "script",
+            "stylesheet"
+          ],
+          "stable_key": "page:http://127.0.0.1:<PORT>/old-page",
+          "status": "visited",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 4,
+                "status_code": 200
+              },
+              {
+                "count": 1,
+                "status_code": 302
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          },
+          "title": "Redirect Target — Fixture Site",
+          "url": "http://127.0.0.1:<PORT>/old-page"
+        },
+        "candidate": {
+          "depth": 1,
+          "request_count": 4,
+          "resource_count": 2,
+          "resource_types": [
+            "script",
+            "stylesheet"
+          ],
+          "stable_key": "page:http://127.0.0.1:<PORT>/old-page",
+          "status": "visited",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 3,
+                "status_code": 200
+              },
+              {
+                "count": 1,
+                "status_code": 302
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          },
+          "title": "Redirect Target — Fixture Site",
+          "url": "http://127.0.0.1:<PORT>/old-page"
+        },
+        "changes": [
+          {
+            "attribute": "request_count",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          },
+          {
+            "attribute": "status_mix.http.200",
+            "base": 4,
+            "candidate": 3,
+            "delta": -1
+          },
+          {
+            "attribute": "resource_count",
+            "base": 3,
+            "candidate": 2,
+            "delta": -1
+          }
+        ]
+      }
+    ]
+  },
+  "resources": {
+    "added": [
+      {
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "methods": [
+          "GET"
+        ],
+        "norm_key": "http://127.0.0.1:<PORT>/static/changelog.css",
+        "registrable_domain": "127.0.0.1",
+        "request_count": 1,
+        "resource_types": [
+          "stylesheet"
+        ],
+        "stable_key": "resource:http://127.0.0.1:<PORT>/static/changelog.css",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        }
+      },
+      {
+        "hostname": "localhost",
+        "is_first_party": false,
+        "methods": [
+          "GET"
+        ],
+        "norm_key": "http://localhost:<PORT>/third-party/analytics.js",
+        "registrable_domain": "localhost",
+        "request_count": 1,
+        "resource_types": [
+          "script"
+        ],
+        "stable_key": "resource:http://localhost:<PORT>/third-party/analytics.js",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        }
+      }
+    ],
+    "removed": [
+      {
+        "hostname": "localhost",
+        "is_first_party": false,
+        "methods": [
+          "GET"
+        ],
+        "norm_key": "http://localhost:<PORT>/third-party/tracker.js",
+        "registrable_domain": "localhost",
+        "request_count": 5,
+        "resource_types": [
+          "script"
+        ],
+        "stable_key": "resource:http://localhost:<PORT>/third-party/tracker.js",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 5,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        }
+      }
+    ],
+    "retained": [
+      {
+        "base": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/api/mock-data",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 1,
+          "resource_types": [
+            "fetch"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/api/mock-data",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 1,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "candidate": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/api/mock-data",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 1,
+          "resource_types": [
+            "fetch"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/api/mock-data",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 1,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "changes": []
+      },
+      {
+        "base": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/app.js",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 5,
+          "resource_types": [
+            "script"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/app.js",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 5,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "candidate": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/app.js",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 4,
+          "resource_types": [
+            "script"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/app.js",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 4,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "changes": [
+          {
+            "attribute": "request_count",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          },
+          {
+            "attribute": "status_mix.http.200",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          }
+        ]
+      },
+      {
+        "base": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/banner.svg",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 2,
+          "resource_types": [
+            "image"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/banner.svg",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 2,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "candidate": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/banner.svg",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 2,
+          "resource_types": [
+            "image"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/banner.svg",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 2,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "changes": []
+      },
+      {
+        "base": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/logo.svg",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 2,
+          "resource_types": [
+            "image"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/logo.svg",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 2,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "candidate": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/logo.svg",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 2,
+          "resource_types": [
+            "image"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/logo.svg",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 2,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "changes": []
+      },
+      {
+        "base": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/missing.js",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 1,
+          "resource_types": [
+            "script"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/missing.js",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 1,
+                "status_code": 404
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "candidate": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/missing.js",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 1,
+          "resource_types": [
+            "script"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/missing.js",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 1,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "changes": [
+          {
+            "attribute": "status_mix.http.200",
+            "base": 0,
+            "candidate": 1,
+            "delta": 1
+          },
+          {
+            "attribute": "status_mix.http.404",
+            "base": 1,
+            "candidate": 0,
+            "delta": -1
+          }
+        ]
+      },
+      {
+        "base": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/style.css",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 5,
+          "resource_types": [
+            "stylesheet"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/style.css",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 5,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "candidate": {
+          "hostname": "127.0.0.1",
+          "is_first_party": true,
+          "methods": [
+            "GET"
+          ],
+          "norm_key": "http://127.0.0.1:<PORT>/static/style.css",
+          "registrable_domain": "127.0.0.1",
+          "request_count": 4,
+          "resource_types": [
+            "stylesheet"
+          ],
+          "stable_key": "resource:http://127.0.0.1:<PORT>/static/style.css",
+          "status_mix": {
+            "blocked": 0,
+            "failed": 0,
+            "http_status_counts": [
+              {
+                "count": 4,
+                "status_code": 200
+              }
+            ],
+            "unfinished": 0,
+            "unknown": 0
+          }
+        },
+        "changes": [
+          {
+            "attribute": "request_count",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          },
+          {
+            "attribute": "status_mix.http.200",
+            "base": 5,
+            "candidate": 4,
+            "delta": -1
+          }
+        ]
+      }
+    ]
+  },
+  "summary": {
+    "domains": {
+      "added": 0,
+      "changed": 2,
+      "removed": 0,
+      "retained": 2
+    },
+    "pages": {
+      "added": 1,
+      "changed": 4,
+      "removed": 1,
+      "retained": 4
+    },
+    "resources": {
+      "added": 2,
+      "changed": 3,
+      "removed": 1,
+      "retained": 6
+    }
+  },
+  "warnings": []
+}

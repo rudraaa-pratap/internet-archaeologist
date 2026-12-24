@@ -562,4 +562,25 @@ Run the Phase 9b tests from `backend/`:
 python3 -m pytest -q tests/test_comparison.py
 ```
 
-Comparison API (`GET /api/scans/{id}/compare`), golden fixture, and UI are pending (9c).
+### Part 9c: Comparison API, golden fixture, and Time Machine UI (implemented)
+- Added `GET /api/scans/{scan_id}/compare?base_scan_id=<baseline_id>` in `backend/app/api/results.py` with Pydantic response models in `backend/app/schemas.py`.
+  - Loads both snapshots (`Scan`, `Page`, `RequestRecord`, `Domain`) from SQLite and delegates to `build_scan_comparison(base, candidate)`.
+  - Missing or blank `base_scan_id` returns `400 BASE_SCAN_REQUIRED`; missing baseline or candidate scan returns `404 SCAN_NOT_FOUND`.
+- Added deterministic golden comparison fixture `backend/tests/golden/fixture_comparison.json` and regeneration helper `backend/scripts/regenerate_golden_comparison.py` (use `--confirm` to rewrite).
+- Added Time Machine comparison UI (`frontend/src/api/comparison.ts`, `frontend/src/components/comparisonModel.ts`, `frontend/src/components/ComparisonPanel.tsx`) wired into `DashboardPage`:
+  - Supports entering a baseline scan ID or loading recent stored scans from `GET /api/scans` on demand, swapping comparison direction, switching between Pages/Domains/Resources tabs, toggling unchanged retained items, and retrying errors.
+  - Highlights comparability warnings (`comparable`, scope/config/environment/truncation/robots notices) alongside added/removed/changed items and attribute deltas, while rendering all scanned/backend values as plain text only with no browser storage.
+
+Example:
+```bash
+curl -s "http://127.0.0.1:8000/api/scans/<candidate_id>/compare?base_scan_id=<base_id>" | python3 -m json.tool
+```
+
+Run the Phase 9c tests from `backend/` and `frontend/`:
+```bash
+python3 -m pytest -q tests/test_comparison_api.py
+npm test
+npm run build
+```
+
+Scan history UI and blast radius (9d–9f) are pending.

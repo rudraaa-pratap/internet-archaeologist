@@ -445,3 +445,123 @@ export interface ScanExportResponse {
   intelligence: ExportIntelligence;
   performance: ExportPerformance;
 }
+
+/** Mirror of backend ScanHistoryItemOut (`GET /api/scans`). */
+export interface ScanHistoryItem {
+  scan_id: string;
+  start_url: string;
+  status: ScanStatus;
+  started_at: string | null;
+  finished_at: string | null;
+  elapsed_ms: number | null;
+  error: string | null;
+  warnings_count: number;
+  config: Record<string, unknown>;
+  counters: ScanCounters;
+  environment: Record<string, unknown> | null;
+}
+
+/** Mirror of backend ScanHistoryResponse (`GET /api/scans`). */
+export interface ScanHistoryResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  items: ScanHistoryItem[];
+}
+
+export interface StatusMixHttpCount {
+  status_code: number;
+  count: number;
+}
+
+export interface StatusMix {
+  http_status_counts: StatusMixHttpCount[];
+  blocked: number;
+  failed: number;
+  unfinished: number;
+  unknown: number;
+}
+
+export interface PageAttributes {
+  stable_key: string;
+  url: string;
+  title: string | null;
+  depth: number;
+  status: string;
+  request_count: number;
+  status_mix: StatusMix;
+  resource_count: number;
+  resource_types: string[];
+}
+
+export interface DomainAttributes {
+  stable_key: string;
+  registrable_domain: string;
+  hostnames: string[];
+  is_first_party: boolean;
+  request_count: number;
+  status_mix: StatusMix;
+}
+
+export interface ResourceAttributes {
+  stable_key: string;
+  norm_key: string;
+  hostname: string;
+  registrable_domain: string;
+  is_first_party: boolean;
+  resource_types: string[];
+  methods: string[];
+  request_count: number;
+  status_mix: StatusMix;
+}
+
+export interface AttributeChange {
+  attribute: string;
+  base: unknown;
+  candidate: unknown;
+  delta: number | null;
+}
+
+export interface ComparabilityWarning {
+  code: string;
+  field: string;
+  message: string;
+}
+
+export interface RetainedEntity<T> {
+  base: T;
+  candidate: T;
+  changes: AttributeChange[];
+}
+
+export interface ComparisonSection<T> {
+  added: T[];
+  removed: T[];
+  retained: Array<RetainedEntity<T>>;
+}
+
+export interface EntityDiffCounts {
+  added: number;
+  removed: number;
+  retained: number;
+  changed: number;
+}
+
+export interface ComparisonSummary {
+  pages: EntityDiffCounts;
+  domains: EntityDiffCounts;
+  resources: EntityDiffCounts;
+}
+
+/** Mirror of backend ScanComparisonResponse (`GET /api/scans/{scan_id}/compare`). */
+export interface ScanComparisonResponse {
+  base_scan_id: string;
+  candidate_scan_id: string;
+  comparable: boolean;
+  warnings: ComparabilityWarning[];
+  summary: ComparisonSummary;
+  pages: ComparisonSection<PageAttributes>;
+  domains: ComparisonSection<DomainAttributes>;
+  resources: ComparisonSection<ResourceAttributes>;
+  limitations: string;
+}
