@@ -2,7 +2,7 @@
 
 An evidence-backed website investigation tool that launches an isolated headless browser, runs a bounded same-origin crawl, captures observed network requests, and builds an interactive page–domain–resource graph.
 
-> **Scope note:** This project implements the MVP (Phases 0–6 of `guide.pdf`). See `RELEASE_NOTES.md` for release status, verification results, and remaining clean-machine Docker checks.
+> **Scope note:** This project implements the MVP (Phases 0–6 of `guide.pdf`) plus post-MVP Phases 7 and 8. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and evidence UI plus Phase 8 performance findings, waterfall, and live SSE progress are implemented; Phase 9a scan history and environment metadata are implemented below. See `RELEASE_NOTES.md` for release status, verification results, and remaining clean-machine Docker checks.
 >
 > **MVP release status:** Local fixture verification passes. Docker build/run and the clean-machine checklist still need to be executed on a Docker host; public-target scanning remains off by default and blocked until that checklist passes. See `RELEASE_NOTES.md`.
 
@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Historical comparison, blast radius, and the AI assistant (post-MVP Phases 9–10). Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, 8c live progress streaming/live overview graph snapshots, and 8d dashboard SSE live progress with live graph growth are implemented.
+- Historical comparison and blast radius are being added in Phase 9 (9a scan history and environment metadata are implemented; comparison and blast radius are pending). The AI assistant (post-MVP Phase 10) is not implemented. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, 8c live progress streaming/live overview graph snapshots, and 8d dashboard SSE live progress with live graph growth are implemented.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -516,3 +516,28 @@ Phase 8d test files:
 - `frontend/src/graph/GraphView.test.tsx`: incremental live graph updates with Cytoscape identity preserved, layout only on element additions, selection/search retention, and terminal handoff to the graph API.
 
 Verification recorded for this environment: `npm test` in `frontend/` passed 16 files / 148 tests, and `npm run build` passed (Vite reports the pre-existing chunk-size warning). No live manual browser smoke check was run for 8d in this environment.
+
+---
+
+## Phase 9: Time Machine and blast radius
+
+### Part 9a: Environment metadata completion and scan history API (implemented)
+- Environment metadata (`scanner/environment_json`, exported as `environment`) now includes a deployer-configured **`region`** label alongside `browser`, `browser_version`, `scanner_user_agent`, `python_version`, and UTC `timestamp`.
+  - Set `SCANNER_REGION` in the server environment (trimmed, capped at 64 characters). Unset/blank defaults to `unspecified`. This is an operator-declared runtime label, not geolocation and never inferred from network observations.
+  - Every scan created through `POST /api/scans` stores baseline environment metadata (`browser: null`, `browser_version: null`, region, time) immediately, so queued/cancelled/gate-failed scans still carry it. Once the browser launches, the crawler refreshes it with the actual `browser_version`. Seeded/legacy scans with `environment_json = null` remain readable.
+- Added **`GET /api/scans`** (paginated scan history; no schema change):
+  - Query params: `limit` (default `100`, max `500`), `offset` (default `0`); out-of-range values return `400 INVALID_CONFIG`.
+  - Ordered newest-first (SQLite insertion order via `rowid`, since scans have no `created_at` column), with `total`, `limit`, `offset`, and items containing `scan_id`, redacted `start_url`, `status`, `started_at`, `finished_at`, `elapsed_ms`, `error`, `warnings_count`, stored `config` (passed through for legacy/minimal configs), aggregated `counters` (`pages_visited`, `requests_captured`, `domains`, `blocked_requests`, `failed_requests`), and stored `environment`.
+  - Counters are aggregated with grouped SQL queries rather than per-scan status queries. `start_url` is redacted with the existing URL redaction rules before being returned.
+
+Example:
+```bash
+curl -s "http://127.0.0.1:8000/api/scans?limit=20&offset=0" | python3 -m json.tool
+```
+
+Run the Phase 9a tests from `backend/`:
+```bash
+python3 -m pytest -q tests/test_phase9a_history.py
+```
+
+Phase 9a has no frontend changes; scan history UI, comparison (9b–9c), and blast radius (9d–9e) are pending.

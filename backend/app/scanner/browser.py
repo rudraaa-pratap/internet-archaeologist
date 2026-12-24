@@ -52,6 +52,7 @@ from app.config import (
     PAGE_TIMEOUT_MS_CAP,
     SCANNER_USER_AGENT,
     SETTLE_TIME_MS_CAP,
+    get_scanner_region,
     is_chromium_container_mode_enabled,
     is_public_targets_enabled,
 )
@@ -77,10 +78,11 @@ ROBOTS_BODY_MAX_CHARS = 500_000
 
 
 def build_environment_metadata(browser_version: str | None = None) -> dict[str, Any]:
-    """Build exportable environment metadata (browser version, timestamp, scanner identity)."""
+    """Build exportable environment metadata (browser version, region, timestamp, scanner identity)."""
     return {
         "browser": "chromium" if browser_version else None,
         "browser_version": browser_version,
+        "region": get_scanner_region(),
         "scanner_user_agent": SCANNER_USER_AGENT,
         "python_version": platform.python_version(),
         "timestamp": datetime.now(timezone.utc).isoformat(),

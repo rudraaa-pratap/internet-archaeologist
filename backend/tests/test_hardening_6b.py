@@ -253,6 +253,7 @@ def test_crawl_populates_environment_metadata_with_browser_version_and_time(
 ) -> None:
     fixture_url, fixture_port = fixture_server
     monkeypatch.setenv("DEV_ALLOW_LOCALHOST", "true")
+    monkeypatch.setenv("SCANNER_REGION", "fixture-crawl-lab")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", fixture_port)
     with db_session_factory() as db:
         scan = _create_scan(db, f"{fixture_url}/", max_pages=1, max_depth=0)
@@ -266,6 +267,7 @@ def test_crawl_populates_environment_metadata_with_browser_version_and_time(
         assert isinstance(env, dict)
         assert env["browser"] == "chromium"
         assert isinstance(env["browser_version"], str) and env["browser_version"]
+        assert env["region"] == "fixture-crawl-lab"
         assert env["scanner_user_agent"] == SCANNER_USER_AGENT
         assert isinstance(env["python_version"], str) and env["python_version"]
         parsed = datetime.fromisoformat(env["timestamp"])
@@ -645,6 +647,7 @@ def test_live_scan_export_includes_environment_browser_version_and_time(
 ) -> None:
     base_url, _ = live_api_env
     fixture_url, fixture_port = fixture_server
+    monkeypatch.setenv("SCANNER_REGION", "export-region")
     monkeypatch.setattr("app.scanner.url_policy.FIXTURE_ALLOWED_PORT", fixture_port)
 
     resp = requests.post(
@@ -673,6 +676,7 @@ def test_live_scan_export_includes_environment_browser_version_and_time(
     assert isinstance(env, dict)
     assert env["browser"] == "chromium"
     assert isinstance(env["browser_version"], str) and env["browser_version"]
+    assert env["region"] == "export-region"
     assert env["scanner_user_agent"] == SCANNER_USER_AGENT
     assert datetime.fromisoformat(env["timestamp"]).tzinfo is not None
     assert "robots.txt" in export_body["limitations"]

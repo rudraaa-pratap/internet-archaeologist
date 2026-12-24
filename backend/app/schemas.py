@@ -118,6 +118,27 @@ class ScanStatusResponse(BaseModel):
     error: str | None
 
 
+class ScanHistoryItemOut(BaseModel):
+    scan_id: str
+    start_url: str
+    status: str
+    started_at: datetime | None
+    finished_at: datetime | None
+    elapsed_ms: float | None
+    error: str | None
+    warnings_count: int
+    config: dict[str, Any]
+    counters: ScanCountersOut
+    environment: dict[str, Any] | None
+
+
+class ScanHistoryResponse(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[ScanHistoryItemOut]
+
+
 class ScanCancelResponse(BaseModel):
     scan_id: str
     status: str

@@ -49,6 +49,20 @@ SCANNER_USER_AGENT = (
     "InternetArchaeologist/0.1 (+https://github.com/rudraaa-pratap/internet-archaeologist; MVP-scanner)"
 )
 
+# Deployer-declared runtime region label stored with every scan's environment.
+# This is not geolocation and is never inferred from network observations.
+DEFAULT_SCANNER_REGION = "unspecified"
+MAX_SCANNER_REGION_LENGTH = 64
+
+
+def get_scanner_region() -> str:
+    """Return the configured region label, bounded and defaulting to 'unspecified'."""
+    raw = os.environ.get("SCANNER_REGION", "")
+    region = raw.strip()
+    if not region:
+        return DEFAULT_SCANNER_REGION
+    return region[:MAX_SCANNER_REGION_LENGTH]
+
 # Localhost development gate (OFF by default; never enable in production)
 FIXTURE_ALLOWED_HOSTS = ("127.0.0.1", "::1", "localhost")
 FIXTURE_ALLOWED_PORT = int(os.environ.get("FIXTURE_PORT", "8001"))

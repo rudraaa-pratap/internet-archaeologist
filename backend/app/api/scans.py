@@ -9,14 +9,15 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Query, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.analysis.domains import domain_build_warnings
 from app.analysis.graph_builder import graph_build_warnings
 from app.analysis.intelligence.builder import intelligence_build_warnings
+from app.analysis.normalize import redact_url
 from app.config import (
     MAX_CONCURRENT_SCANS,
     PUBLIC_TARGETS_SCAN_WARNING,
@@ -48,8 +49,11 @@ from app.scanner.url_policy import validate_public_target_url, validate_target_u
 from app.schemas import (
     ScanCancelResponse,
     ScanConfigOut,
+    ScanCountersOut,
     ScanCreateResponse,
     ScanDeleteResponse,
+    ScanHistoryItemOut,
+    ScanHistoryResponse,
     ScanRequest,
     ScanStatusResponse,
     clamp_scan_config,
@@ -500,6 +504,7 @@ async def create_scan(
                 status="queued",
                 config_json=config,
                 warnings_json=warnings,
+                environment_json=build_environment_metadata(),
                 cancel_requested=False,
             )
             db.add(scan)
@@ -531,6 +536,106 @@ async def create_scan(
         start_url=scan.start_url,
         config=ScanConfigOut(**scan.config_json),
         warnings=list(scan.warnings_json or []),
+    )
+
+
+def _history_elapsed_ms(scan: Scan) -> float | None:
+    if scan.started_at is None:
+        return None
+    end_dt = (
+        _ensure_utc(scan.finished_at)
+        if scan.finished_at is not None
+        else datetime.now(timezone.utc)
+    )
+    return max(0.0, (end_dt - _ensure_utc(scan.started_at)).total_seconds() * 1000.0)
+
+
+def _history_counters(
+    db: Session, scan_ids: list[str]
+) -> dict[str, ScanCountersOut]:
+    if not scan_ids:
+        return {}
+    pages_visited = dict(
+        db.execute(
+            select(Page.scan_id, func.count(Page.id))
+            .where(Page.scan_id.in_(scan_ids), Page.status == "visited")
+            .group_by(Page.scan_id)
+        ).all()
+    )
+    request_rows = db.execute(
+        select(
+            RequestRecord.scan_id,
+            func.count(RequestRecord.id),
+            func.coalesce(
+                func.sum(case((RequestRecord.blocked.is_(True), 1), else_=0)), 0
+            ),
+            func.coalesce(
+                func.sum(case((RequestRecord.failed.is_(True), 1), else_=0)), 0
+            ),
+        )
+        .where(RequestRecord.scan_id.in_(scan_ids))
+        .group_by(RequestRecord.scan_id)
+    ).all()
+    requests_by_scan = {
+        row[0]: (int(row[1] or 0), int(row[2] or 0), int(row[3] or 0))
+        for row in request_rows
+    }
+    domains = dict(
+        db.execute(
+            select(Domain.scan_id, func.count(Domain.id))
+            .where(Domain.scan_id.in_(scan_ids))
+            .group_by(Domain.scan_id)
+        ).all()
+    )
+    counters: dict[str, ScanCountersOut] = {}
+    for scan_id in scan_ids:
+        total_requests, blocked_requests, failed_requests = requests_by_scan.get(
+            scan_id, (0, 0, 0)
+        )
+        counters[scan_id] = ScanCountersOut(
+            pages_visited=int(pages_visited.get(scan_id, 0)),
+            requests_captured=total_requests,
+            domains=int(domains.get(scan_id, 0)),
+            blocked_requests=blocked_requests,
+            failed_requests=failed_requests,
+        )
+    return counters
+
+
+@router.get("", response_model=ScanHistoryResponse)
+def list_scans(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> ScanHistoryResponse:
+    """List stored scans newest-first with config, counters, and environment metadata."""
+    total = db.scalar(select(func.count(Scan.id))) or 0
+    # Scans have no created_at column; SQLite rowid preserves insertion order,
+    # so ordering by it descending lists the newest scan first (NULL timestamps included).
+    rows = db.scalars(
+        select(Scan).order_by(text("scans.rowid DESC")).offset(offset).limit(limit)
+    ).all()
+    counters = _history_counters(db, [row.id for row in rows])
+    return ScanHistoryResponse(
+        total=total,
+        limit=limit,
+        offset=offset,
+        items=[
+            ScanHistoryItemOut(
+                scan_id=row.id,
+                start_url=redact_url(row.start_url),
+                status=row.status,
+                started_at=row.started_at,
+                finished_at=row.finished_at,
+                elapsed_ms=_history_elapsed_ms(row),
+                error=row.error,
+                warnings_count=len(row.warnings_json or []),
+                config=dict(row.config_json or {}),
+                counters=counters[row.id],
+                environment=row.environment_json,
+            )
+            for row in rows
+        ],
     )
 
 
