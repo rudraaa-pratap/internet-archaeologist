@@ -30,6 +30,7 @@ interface ComparisonPanelProps {
   scanId: string | null;
   startUrl: string | null;
   scanStatus: ScanStatus | null;
+  requestedBaseline?: { scanId: string; requestKey: number } | null;
 }
 
 function RetainedChangesList({ changes }: { changes: AttributeChange[] }) {
@@ -177,7 +178,12 @@ function RetainedCard<T>({
   );
 }
 
-export function ComparisonPanel({ scanId, startUrl, scanStatus }: ComparisonPanelProps) {
+export function ComparisonPanel({
+  scanId,
+  startUrl,
+  scanStatus,
+  requestedBaseline = null,
+}: ComparisonPanelProps) {
   const [baseScanInput, setBaseScanInput] = useState('');
   const [activePair, setActivePair] = useState<{ baseId: string; candidateId: string } | null>(
     null,
@@ -196,6 +202,7 @@ export function ComparisonPanel({ scanId, startUrl, scanStatus }: ComparisonPane
 
   const compareController = useRef<AbortController | null>(null);
   const historyController = useRef<AbortController | null>(null);
+  const lastAppliedBaselineKey = useRef<number | null>(null);
 
   const terminal = scanStatus !== null && isTerminalStatus(scanStatus);
 
@@ -205,6 +212,20 @@ export function ComparisonPanel({ scanId, startUrl, scanStatus }: ComparisonPane
       historyController.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      requestedBaseline === null ||
+      scanId === null ||
+      !terminal ||
+      lastAppliedBaselineKey.current === requestedBaseline.requestKey
+    ) {
+      return;
+    }
+    lastAppliedBaselineKey.current = requestedBaseline.requestKey;
+    setBaseScanInput(requestedBaseline.scanId);
+    void runComparison(scanId, requestedBaseline.scanId);
+  }, [requestedBaseline, scanId, terminal]);
 
   async function runComparison(candidateId: string, baseId: string): Promise<void> {
     const trimmedBase = baseId.trim();

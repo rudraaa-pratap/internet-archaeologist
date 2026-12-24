@@ -29,6 +29,7 @@ const ERROR_TITLES: Record<string, string> = {
   UNKNOWN_DOMAIN: 'Unknown domain',
   PAGE_NOT_FOUND: 'Page not found',
   BASE_SCAN_REQUIRED: 'Baseline scan required',
+  SCAN_ACTIVE: 'Scan is still active',
 };
 
 export function errorTitle(code: string): string {

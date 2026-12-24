@@ -80,6 +80,12 @@ export interface ScanCancelResponse {
   cancel_requested: boolean;
 }
 
+/** Mirror of backend ScanDeleteResponse (`DELETE /api/scans/{scan_id}`). */
+export interface ScanDeleteResponse {
+  scan_id: string;
+  deleted: boolean;
+}
+
 export type GraphView = 'overview' | 'expanded';
 
 export type GraphNodeType = 'page' | 'domain' | 'resource';

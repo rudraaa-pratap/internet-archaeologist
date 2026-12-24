@@ -583,4 +583,17 @@ npm test
 npm run build
 ```
 
-Scan history UI and blast radius (9d–9f) are pending.
+### Part 9d: Scan history UI and dashboard scan switching (implemented)
+- Added typed scan history & deletion API client in `frontend/src/api/history.ts` (`listScans` for `GET /api/scans`, `deleteScan` for `DELETE /api/scans/{id}`) plus `SCAN_ACTIVE` error mapping in `frontend/src/api/errors.ts` and `ScanDeleteResponse` in `frontend/src/types/api.ts`. Shared `listScans` with `frontend/src/api/comparison.ts`.
+- Added `frontend/src/components/historyModel.ts` and `frontend/src/components/ScanHistoryPanel.tsx` wired into `DashboardPage`:
+  - Loads paginated scan history on demand (`Load scan history`, configurable page sizes `10`/`25`/`50`, `Previous`/`Next`, `Refresh history`, and automatic refresh when already open and a scan is created or reaches terminal status).
+  - Supports **Open scan** (loads any stored scan into the dashboard's live/terminal panels), **Compare with active** (wires the selected historical scan directly into `ComparisonPanel` as the baseline), and two-step confirmed **Delete** (disabled for `queued`/`running` scans, clearing the dashboard if the active scan was deleted).
+  - Renders all scanned URLs, errors, and environment metadata as plain text only with no browser storage.
+
+Run the Phase 9d frontend tests and production build from `frontend/`:
+```bash
+npm test
+npm run build
+```
+
+Blast radius (9e–9f) is pending.

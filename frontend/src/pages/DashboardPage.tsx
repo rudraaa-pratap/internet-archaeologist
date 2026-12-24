@@ -8,13 +8,14 @@ import { IntelligencePanel } from '../components/IntelligencePanel';
 import { PerformancePanel } from '../components/PerformancePanel';
 import { ProgressPanel } from '../components/ProgressPanel';
 import { ScanForm } from '../components/ScanForm';
+import { ScanHistoryPanel } from '../components/ScanHistoryPanel';
 import { WaterfallPanel } from '../components/WaterfallPanel';
-import { isActiveStatus } from '../components/polling';
+import { isActiveStatus, isTerminalStatus } from '../components/polling';
 import { useScanStream } from '../components/useScanStream';
 import type { EvidenceSelection } from '../components/evidenceModel';
 import { GraphView } from '../graph/GraphView';
 import { RequestTable } from '../components/RequestTable';
-import type { ScanRequest } from '../types/api';
+import type { ScanHistoryItem, ScanRequest } from '../types/api';
 
 interface ActiveScan {
   scanId: string;
@@ -29,6 +30,12 @@ export function DashboardPage() {
   const createController = useRef<AbortController | null>(null);
   const [evidenceSelection, setEvidenceSelection] = useState<EvidenceSelection | null>(null);
   const [waterfallPageId, setWaterfallPageId] = useState<number | null>(null);
+  const [requestedBaseline, setRequestedBaseline] = useState<{
+    scanId: string;
+    requestKey: number;
+  } | null>(null);
+  const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
+  const baselineRequestSeq = useRef(0);
   const activeScanId = activeScan?.scanId ?? null;
 
   useEffect(() => {
@@ -41,10 +48,26 @@ export function DashboardPage() {
   useEffect(() => {
     setEvidenceSelection(null);
     setWaterfallPageId(null);
+    setRequestedBaseline(null);
   }, [activeScanId]);
 
   const stream = useScanStream(activeScan?.scanId ?? null);
   const scan = stream.scan;
+  const terminalStatus = scan !== null && isTerminalStatus(scan.status);
+  const lastTerminalScanKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (scan === null || !terminalStatus) {
+      return;
+    }
+    const key = `${scan.scan_id}:${scan.status}`;
+    if (lastTerminalScanKey.current === key) {
+      return;
+    }
+    lastTerminalScanKey.current = key;
+    setHistoryRefreshTrigger((value) => value + 1);
+  }, [scan, terminalStatus]);
+
   const isScanActive =
     activeScan !== null &&
     (scan === null
@@ -68,6 +91,7 @@ export function DashboardPage() {
         startUrl: created.start_url,
         initialWarnings: created.warnings,
       });
+      setHistoryRefreshTrigger((value) => value + 1);
     } catch (error) {
       if (createController.current !== controller || isAbortError(error)) {
         return;
@@ -78,6 +102,37 @@ export function DashboardPage() {
         createController.current = null;
         setIsCreating(false);
       }
+    }
+  }
+
+  function handleSelectHistoricalScan(item: ScanHistoryItem): void {
+    createController.current?.abort();
+    createController.current = null;
+    setIsCreating(false);
+    setCreateError(null);
+    setActiveScan({
+      scanId: item.scan_id,
+      startUrl: item.start_url,
+      initialWarnings: [],
+    });
+  }
+
+  function handleCompareWithActive(item: ScanHistoryItem): void {
+    baselineRequestSeq.current += 1;
+    setRequestedBaseline({
+      scanId: item.scan_id,
+      requestKey: baselineRequestSeq.current,
+    });
+  }
+
+  function handleDeletedScan(deletedScanId: string): void {
+    if (activeScan?.scanId === deletedScanId) {
+      setActiveScan(null);
+      setEvidenceSelection(null);
+      setWaterfallPageId(null);
+      setRequestedBaseline(null);
+    } else if (requestedBaseline?.scanId === deletedScanId) {
+      setRequestedBaseline(null);
     }
   }
 
@@ -102,6 +157,15 @@ export function DashboardPage() {
           isSubmitting={isCreating}
           error={createError}
           onSubmit={(request) => void handleCreate(request)}
+        />
+
+        <ScanHistoryPanel
+          activeScanId={activeScan?.scanId ?? null}
+          activeScanStatus={scan?.status ?? null}
+          refreshTrigger={historyRefreshTrigger}
+          onSelectScan={handleSelectHistoricalScan}
+          onCompareWithActive={handleCompareWithActive}
+          onDeletedScan={handleDeletedScan}
         />
 
         <ProgressPanel
@@ -177,6 +241,7 @@ export function DashboardPage() {
           scanId={activeScan?.scanId ?? null}
           startUrl={scan?.start_url ?? activeScan?.startUrl ?? null}
           scanStatus={scan?.status ?? null}
+          requestedBaseline={requestedBaseline}
         />
 
         <EvidenceDrawer

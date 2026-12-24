@@ -64,6 +64,7 @@ import type {
   ScanEventBatch,
   ScanExportResponse,
   ScanGraphResponse,
+  ScanHistoryResponse,
   ScanIntelligenceResponse,
   ScanPagesResponse,
   ScanPerformanceResponse,
@@ -296,7 +297,12 @@ function controlledSse(): ControlledSse {
 
 function completedSseResponse(status: ScanStatusResponse): Response {
   return sseResponse([
-    makeBatch(1, status, makeGraph({ scan_id: status.scan_id, status: status.status })),
+    makeBatch(
+      1,
+      status,
+      makeGraph({ scan_id: status.scan_id, status: status.status }),
+      status.scan_id,
+    ),
   ]);
 }
 
@@ -1323,5 +1329,129 @@ describe('scan dashboard', () => {
     expect(
       within(compareSection).getByText('http://127.0.0.1:8001/about'),
     ).toBeInTheDocument();
+  });
+
+  it('opens a historical scan from Scan history, triggers Time Machine compare, and clears active scan on delete', async () => {
+    vi.useFakeTimers();
+    const fetchMock = setupFetch();
+    const history: ScanHistoryResponse = {
+      total: 2,
+      limit: 10,
+      offset: 0,
+      items: [
+        {
+          scan_id: 'scan-2',
+          start_url: 'http://127.0.0.1:8001/',
+          status: 'completed',
+          started_at: '2026-01-02T00:00:00Z',
+          finished_at: '2026-01-02T00:00:02Z',
+          elapsed_ms: 2000,
+          error: null,
+          warnings_count: 0,
+          config: { ...makeConfig() },
+          counters: makeCounters({ pages_visited: 5, requests_captured: 27, domains: 2 }),
+          environment: { region: 'lab', browser: 'chromium', browser_version: '131.0' },
+        },
+        {
+          scan_id: 'scan-1',
+          start_url: 'http://127.0.0.1:8001/',
+          status: 'completed',
+          started_at: '2026-01-01T00:00:00Z',
+          finished_at: '2026-01-01T00:00:02Z',
+          elapsed_ms: 2000,
+          error: null,
+          warnings_count: 0,
+          config: { ...makeConfig() },
+          counters: makeCounters({ pages_visited: 4, requests_captured: 20, domains: 2 }),
+          environment: { region: 'lab', browser: 'chromium', browser_version: '131.0' },
+        },
+      ],
+    };
+    const comparison: ScanComparisonResponse = {
+      base_scan_id: 'scan-1',
+      candidate_scan_id: 'scan-2',
+      comparable: true,
+      warnings: [],
+      summary: {
+        pages: { added: 1, removed: 0, retained: 4, changed: 0 },
+        domains: { added: 0, removed: 0, retained: 2, changed: 0 },
+        resources: { added: 0, removed: 0, retained: 0, changed: 0 },
+      },
+      pages: {
+        added: [
+          {
+            stable_key: 'page:http://127.0.0.1:8001/new',
+            url: 'http://127.0.0.1:8001/new',
+            title: 'New Page',
+            depth: 1,
+            status: 'visited',
+            request_count: 1,
+            status_mix: {
+              http_status_counts: [{ status_code: 200, count: 1 }],
+              blocked: 0,
+              failed: 0,
+              unfinished: 0,
+              unknown: 0,
+            },
+            resource_count: 0,
+            resource_types: [],
+          },
+        ],
+        removed: [],
+        retained: [],
+      },
+      domains: { added: [], removed: [], retained: [] },
+      resources: { added: [], removed: [], retained: [] },
+      limitations: 'Derived comparison only.',
+    };
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(history))
+      .mockResolvedValueOnce(
+        completedSseResponse(makeStatus({ scan_id: 'scan-2', status: 'completed' })),
+      )
+      .mockResolvedValueOnce(jsonResponse(makeIntelligence({ scan_id: 'scan-2' })))
+      .mockResolvedValueOnce(jsonResponse(makePerformance({ scan_id: 'scan-2' })))
+      .mockResolvedValueOnce(jsonResponse(makeGraph({ scan_id: 'scan-2' })))
+      .mockResolvedValueOnce(jsonResponse(makePages({ scan_id: 'scan-2' })))
+      .mockResolvedValueOnce(jsonResponse(makeRequests({ scan_id: 'scan-2' })))
+      .mockResolvedValueOnce(jsonResponse(history))
+      .mockResolvedValueOnce(jsonResponse(comparison))
+      .mockResolvedValueOnce(jsonResponse({ scan_id: 'scan-2', deleted: true }))
+      .mockResolvedValueOnce(
+        jsonResponse({ ...history, total: 1, items: [history.items[1]!] }),
+      );
+
+    render(<App />);
+
+    const historySection = screen.getByRole('region', { name: 'Scan history' });
+    fireEvent.click(within(historySection).getByRole('button', { name: 'Load scan history' }));
+    await flushAsync();
+
+    fireEvent.click(within(historySection).getByRole('button', { name: 'Open scan scan-2' }));
+    await flushAsync();
+
+    expect(within(progressRegion()).getByText('Completed')).toBeInTheDocument();
+
+    fireEvent.click(
+      within(historySection).getByRole('button', { name: 'Compare scan-1 with active scan' }),
+    );
+    await flushAsync();
+
+    const compareSection = screen.getByRole('region', { name: 'Time Machine comparison' });
+    expect(within(compareSection).getByText('Comparable snapshots')).toBeInTheDocument();
+    expect(
+      within(compareSection).getByText('http://127.0.0.1:8001/new'),
+    ).toBeInTheDocument();
+
+    // Deleting the currently active scan clears it back to empty dashboard state.
+    fireEvent.click(within(historySection).getByRole('button', { name: 'Delete scan scan-2' }));
+    fireEvent.click(
+      within(historySection).getByRole('button', { name: 'Confirm delete scan scan-2' }),
+    );
+    await flushAsync();
+
+    expect(within(progressRegion()).getByText(/No scan started yet/i)).toBeInTheDocument();
+    expect(within(historySection).getByText('Showing 1–1 of 1')).toBeInTheDocument();
   });
 });

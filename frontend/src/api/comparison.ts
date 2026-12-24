@@ -1,6 +1,7 @@
 import { apiFetch } from './client';
 import { ApiError } from './errors';
 import { isRecord } from './guards';
+import { listScans } from './history';
 import type { ScanComparisonResponse, ScanHistoryResponse } from '../types/api';
 
 function isComparisonPayload(value: unknown): value is ScanComparisonResponse {
@@ -17,18 +18,6 @@ function isComparisonPayload(value: unknown): value is ScanComparisonResponse {
     isRecord(value.domains) &&
     isRecord(value.resources) &&
     typeof value.limitations === 'string'
-  );
-}
-
-function isScanHistoryPayload(value: unknown): value is ScanHistoryResponse {
-  if (!isRecord(value)) {
-    return false;
-  }
-  return (
-    typeof value.total === 'number' &&
-    typeof value.limit === 'number' &&
-    typeof value.offset === 'number' &&
-    Array.isArray(value.items)
   );
 }
 
@@ -51,21 +40,10 @@ export async function compareScans(
   return payload;
 }
 
-export async function listBaselineScans(
+export function listBaselineScans(
   limit = 50,
   offset = 0,
   signal?: AbortSignal,
 ): Promise<ScanHistoryResponse> {
-  const params = new URLSearchParams({
-    limit: String(limit),
-    offset: String(offset),
-  });
-  const payload = await apiFetch<unknown>(`/api/scans?${params.toString()}`, { signal });
-  if (!isScanHistoryPayload(payload)) {
-    throw new ApiError('The server returned an unexpected scan history payload.', {
-      status: 200,
-      code: 'INVALID_RESPONSE',
-    });
-  }
-  return payload;
+  return listScans(limit, offset, signal);
 }
