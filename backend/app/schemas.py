@@ -562,3 +562,57 @@ class ScanComparisonResponse(BaseModel):
     domains: DomainComparisonSectionOut
     resources: ResourceComparisonSectionOut
     limitations: str
+
+
+class BlastRadiusEvidenceOut(BaseModel):
+    edge_ids: list[int]
+    request_ids: list[int]
+
+
+class BlastRadiusPageOut(BaseModel):
+    node_id: int
+    stable_key: str
+    url: str
+    title: str | None
+    depth: int | None
+    page_status: str | None
+    reasons: list[str]
+    request_count: int
+    status_mix: StatusMixOut
+    evidence: BlastRadiusEvidenceOut
+
+
+class BlastRadiusResourceOut(BaseModel):
+    node_id: int
+    stable_key: str
+    url: str
+    norm_key: str
+    hostname: str
+    resource_types: list[str]
+    is_first_party: bool
+    request_count: int
+    status_mix: StatusMixOut
+    requesting_page_node_ids: list[int]
+    evidence: BlastRadiusEvidenceOut
+
+
+class BlastRadiusSummaryOut(BaseModel):
+    pages: int
+    resources: int
+    requests: int
+    blocked_requests: int
+    failed_requests: int
+
+
+class ScanBlastRadiusResponse(BaseModel):
+    scan_id: str
+    status: str
+    domain: str
+    hostnames: list[str]
+    is_first_party: bool
+    estimate: bool
+    basis: str
+    summary: BlastRadiusSummaryOut
+    pages: list[BlastRadiusPageOut]
+    resources: list[BlastRadiusResourceOut]
+    limitations: str

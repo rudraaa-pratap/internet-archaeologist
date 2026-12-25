@@ -28,6 +28,7 @@ interface GraphViewProps {
   liveGraph?: ScanGraphResponse | null;
   selectedEdgeId?: number | null;
   onSelectEdge?: (edgeId: number) => void;
+  onShowBlastRadius?: (domain: string) => void;
 }
 
 type PartyFilter = 'all' | 'first' | 'third';
@@ -64,6 +65,7 @@ export function GraphView({
   liveGraph = null,
   selectedEdgeId = null,
   onSelectEdge,
+  onShowBlastRadius,
 }: GraphViewProps) {
   const [viewMode, setViewMode] = useState<GraphViewMode>('overview');
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
@@ -246,6 +248,14 @@ export function GraphView({
     setViewMode('expanded');
   }
 
+  function handleShowBlastRadius(node: GraphNode): void {
+    const domain = domainNameFromNode(node);
+    if (domain === null) {
+      return;
+    }
+    onShowBlastRadius?.(domain);
+  }
+
   function handleClearFilters(): void {
     setPartyFilter('all');
     setResourceTypeFilter(null);
@@ -323,6 +333,9 @@ export function GraphView({
           selectedNodeId={selectedNodeId}
           canExpandDomain={terminal}
           onExpandDomain={handleExpandDomain}
+          onShowBlastRadius={
+            onShowBlastRadius === undefined ? undefined : handleShowBlastRadius
+          }
           onSelectEdge={(edgeId) => onSelectEdge?.(edgeId)}
         />
       </div>

@@ -1,0 +1,700 @@
+{
+  "127.0.0.1": {
+    "basis": "captured_graph",
+    "domain": "127.0.0.1",
+    "estimate": true,
+    "hostnames": [
+      "127.0.0.1"
+    ],
+    "is_first_party": true,
+    "limitations": "Captured-graph estimate derived only from stored observations of one scan's pages, requests, domains, nodes, and edges. It lists pages and resources connected to the selected domain in the observed graph; it does not simulate blocking the domain and does not establish that pages or features would actually fail, or that the domain is required at runtime. Unvisited links, cross-origin pages, URLs beyond crawl limits, requests inside closed popups, and blocked channels such as service workers, WebSockets, or non-proxied UDP/WebRTC are excluded. Requests are those captured during this scan only; blocked, failed, and unfinished states take precedence over HTTP status codes in status mixes. This is not a security, privacy, or dependency assessment.",
+    "pages": [
+      {
+        "depth": 0,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/|DOMAIN_USED_BY_PAGE|domain:127.0.0.1",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/api/mock-data",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/banner.svg",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/logo.svg",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/missing.js",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css"
+          ],
+          "request_ids": [
+            "GET document http://127.0.0.1:<PORT>/",
+            "GET fetch http://127.0.0.1:<PORT>/api/mock-data",
+            "GET image http://127.0.0.1:<PORT>/static/banner.svg",
+            "GET image http://127.0.0.1:<PORT>/static/logo.svg",
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET script http://127.0.0.1:<PORT>/static/missing.js",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 7,
+        "stable_key": "page:http://127.0.0.1:<PORT>/",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 6,
+              "status_code": 200
+            },
+            {
+              "count": 1,
+              "status_code": 404
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Fixture Home — Internet Archaeologist",
+        "url": "http://127.0.0.1:<PORT>/"
+      },
+      {
+        "depth": 1,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/about|DOMAIN_USED_BY_PAGE|domain:127.0.0.1",
+            "page:http://127.0.0.1:<PORT>/about|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/about|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/logo.svg",
+            "page:http://127.0.0.1:<PORT>/about|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css"
+          ],
+          "request_ids": [
+            "GET document http://127.0.0.1:<PORT>/about",
+            "GET image http://127.0.0.1:<PORT>/static/logo.svg",
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 4,
+        "stable_key": "page:http://127.0.0.1:<PORT>/about",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 4,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "About — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/about"
+      },
+      {
+        "depth": 1,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/blog|DOMAIN_USED_BY_PAGE|domain:127.0.0.1",
+            "page:http://127.0.0.1:<PORT>/blog|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/blog|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/banner.svg",
+            "page:http://127.0.0.1:<PORT>/blog|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css"
+          ],
+          "request_ids": [
+            "GET document http://127.0.0.1:<PORT>/blog",
+            "GET image http://127.0.0.1:<PORT>/static/banner.svg",
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 4,
+        "stable_key": "page:http://127.0.0.1:<PORT>/blog",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 4,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Blog — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/blog"
+      },
+      {
+        "depth": 1,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/contact|DOMAIN_USED_BY_PAGE|domain:127.0.0.1",
+            "page:http://127.0.0.1:<PORT>/contact|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/contact|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css"
+          ],
+          "request_ids": [
+            "GET document http://127.0.0.1:<PORT>/contact",
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 3,
+        "stable_key": "page:http://127.0.0.1:<PORT>/contact",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 3,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Contact — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/contact"
+      },
+      {
+        "depth": 1,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/old-page|DOMAIN_USED_BY_PAGE|domain:127.0.0.1",
+            "page:http://127.0.0.1:<PORT>/old-page|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/old-page|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css"
+          ],
+          "request_ids": [
+            "GET document http://127.0.0.1:<PORT>/old-page",
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 4,
+        "stable_key": "page:http://127.0.0.1:<PORT>/old-page",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 3,
+              "status_code": 200
+            },
+            {
+              "count": 1,
+              "status_code": 302
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Redirect Target — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/old-page"
+      }
+    ],
+    "resources": [
+      {
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/api/mock-data",
+            "resource:http://127.0.0.1:<PORT>/api/mock-data|RESOURCE_HOSTED_ON|domain:127.0.0.1"
+          ],
+          "request_ids": [
+            "GET fetch http://127.0.0.1:<PORT>/api/mock-data"
+          ]
+        },
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/api/mock-data",
+        "request_count": 1,
+        "requesting_page_node_ids": [
+          "page:http://127.0.0.1:<PORT>/"
+        ],
+        "resource_types": [
+          "fetch"
+        ],
+        "stable_key": "resource:http://127.0.0.1:<PORT>/api/mock-data",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "url": "http://127.0.0.1:<PORT>/api/mock-data"
+      },
+      {
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/about|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/blog|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/contact|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/old-page|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/app.js",
+            "resource:http://127.0.0.1:<PORT>/static/app.js|RESOURCE_HOSTED_ON|domain:127.0.0.1"
+          ],
+          "request_ids": [
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET script http://127.0.0.1:<PORT>/static/app.js",
+            "GET script http://127.0.0.1:<PORT>/static/app.js"
+          ]
+        },
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/app.js",
+        "request_count": 5,
+        "requesting_page_node_ids": [
+          "page:http://127.0.0.1:<PORT>/",
+          "page:http://127.0.0.1:<PORT>/about",
+          "page:http://127.0.0.1:<PORT>/blog",
+          "page:http://127.0.0.1:<PORT>/contact",
+          "page:http://127.0.0.1:<PORT>/old-page"
+        ],
+        "resource_types": [
+          "script"
+        ],
+        "stable_key": "resource:http://127.0.0.1:<PORT>/static/app.js",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 5,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "url": "http://127.0.0.1:<PORT>/static/app.js"
+      },
+      {
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/blog|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/banner.svg",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/banner.svg",
+            "resource:http://127.0.0.1:<PORT>/static/banner.svg|RESOURCE_HOSTED_ON|domain:127.0.0.1"
+          ],
+          "request_ids": [
+            "GET image http://127.0.0.1:<PORT>/static/banner.svg",
+            "GET image http://127.0.0.1:<PORT>/static/banner.svg"
+          ]
+        },
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/banner.svg",
+        "request_count": 2,
+        "requesting_page_node_ids": [
+          "page:http://127.0.0.1:<PORT>/",
+          "page:http://127.0.0.1:<PORT>/blog"
+        ],
+        "resource_types": [
+          "image"
+        ],
+        "stable_key": "resource:http://127.0.0.1:<PORT>/static/banner.svg",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 2,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "url": "http://127.0.0.1:<PORT>/static/banner.svg"
+      },
+      {
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/about|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/logo.svg",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/logo.svg",
+            "resource:http://127.0.0.1:<PORT>/static/logo.svg|RESOURCE_HOSTED_ON|domain:127.0.0.1"
+          ],
+          "request_ids": [
+            "GET image http://127.0.0.1:<PORT>/static/logo.svg",
+            "GET image http://127.0.0.1:<PORT>/static/logo.svg"
+          ]
+        },
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/logo.svg",
+        "request_count": 2,
+        "requesting_page_node_ids": [
+          "page:http://127.0.0.1:<PORT>/",
+          "page:http://127.0.0.1:<PORT>/about"
+        ],
+        "resource_types": [
+          "image"
+        ],
+        "stable_key": "resource:http://127.0.0.1:<PORT>/static/logo.svg",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 2,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "url": "http://127.0.0.1:<PORT>/static/logo.svg"
+      },
+      {
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/missing.js",
+            "resource:http://127.0.0.1:<PORT>/static/missing.js|RESOURCE_HOSTED_ON|domain:127.0.0.1"
+          ],
+          "request_ids": [
+            "GET script http://127.0.0.1:<PORT>/static/missing.js"
+          ]
+        },
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/missing.js",
+        "request_count": 1,
+        "requesting_page_node_ids": [
+          "page:http://127.0.0.1:<PORT>/"
+        ],
+        "resource_types": [
+          "script"
+        ],
+        "stable_key": "resource:http://127.0.0.1:<PORT>/static/missing.js",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 404
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "url": "http://127.0.0.1:<PORT>/static/missing.js"
+      },
+      {
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/about|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css",
+            "page:http://127.0.0.1:<PORT>/blog|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css",
+            "page:http://127.0.0.1:<PORT>/contact|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css",
+            "page:http://127.0.0.1:<PORT>/old-page|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://127.0.0.1:<PORT>/static/style.css",
+            "resource:http://127.0.0.1:<PORT>/static/style.css|RESOURCE_HOSTED_ON|domain:127.0.0.1"
+          ],
+          "request_ids": [
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css",
+            "GET stylesheet http://127.0.0.1:<PORT>/static/style.css"
+          ]
+        },
+        "hostname": "127.0.0.1",
+        "is_first_party": true,
+        "norm_key": "http://127.0.0.1:<PORT>/static/style.css",
+        "request_count": 5,
+        "requesting_page_node_ids": [
+          "page:http://127.0.0.1:<PORT>/",
+          "page:http://127.0.0.1:<PORT>/about",
+          "page:http://127.0.0.1:<PORT>/blog",
+          "page:http://127.0.0.1:<PORT>/contact",
+          "page:http://127.0.0.1:<PORT>/old-page"
+        ],
+        "resource_types": [
+          "stylesheet"
+        ],
+        "stable_key": "resource:http://127.0.0.1:<PORT>/static/style.css",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 5,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "url": "http://127.0.0.1:<PORT>/static/style.css"
+      }
+    ],
+    "scan_id": "<SCAN_ID>",
+    "status": "completed",
+    "summary": {
+      "blocked_requests": 0,
+      "failed_requests": 0,
+      "pages": 5,
+      "requests": 22,
+      "resources": 6
+    }
+  },
+  "localhost": {
+    "basis": "captured_graph",
+    "domain": "localhost",
+    "estimate": true,
+    "hostnames": [
+      "localhost"
+    ],
+    "is_first_party": false,
+    "limitations": "Captured-graph estimate derived only from stored observations of one scan's pages, requests, domains, nodes, and edges. It lists pages and resources connected to the selected domain in the observed graph; it does not simulate blocking the domain and does not establish that pages or features would actually fail, or that the domain is required at runtime. Unvisited links, cross-origin pages, URLs beyond crawl limits, requests inside closed popups, and blocked channels such as service workers, WebSockets, or non-proxied UDP/WebRTC are excluded. Requests are those captured during this scan only; blocked, failed, and unfinished states take precedence over HTTP status codes in status mixes. This is not a security, privacy, or dependency assessment.",
+    "pages": [
+      {
+        "depth": 0,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/|DOMAIN_USED_BY_PAGE|domain:localhost",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js"
+          ],
+          "request_ids": [
+            "GET script http://localhost:<PORT>/third-party/tracker.js"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 1,
+        "stable_key": "page:http://127.0.0.1:<PORT>/",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Fixture Home — Internet Archaeologist",
+        "url": "http://127.0.0.1:<PORT>/"
+      },
+      {
+        "depth": 1,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/about|DOMAIN_USED_BY_PAGE|domain:localhost",
+            "page:http://127.0.0.1:<PORT>/about|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js"
+          ],
+          "request_ids": [
+            "GET script http://localhost:<PORT>/third-party/tracker.js"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 1,
+        "stable_key": "page:http://127.0.0.1:<PORT>/about",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "About — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/about"
+      },
+      {
+        "depth": 1,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/blog|DOMAIN_USED_BY_PAGE|domain:localhost",
+            "page:http://127.0.0.1:<PORT>/blog|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js"
+          ],
+          "request_ids": [
+            "GET script http://localhost:<PORT>/third-party/tracker.js"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 1,
+        "stable_key": "page:http://127.0.0.1:<PORT>/blog",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Blog — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/blog"
+      },
+      {
+        "depth": 1,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/contact|DOMAIN_USED_BY_PAGE|domain:localhost",
+            "page:http://127.0.0.1:<PORT>/contact|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js"
+          ],
+          "request_ids": [
+            "GET script http://localhost:<PORT>/third-party/tracker.js"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 1,
+        "stable_key": "page:http://127.0.0.1:<PORT>/contact",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Contact — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/contact"
+      },
+      {
+        "depth": 1,
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/old-page|DOMAIN_USED_BY_PAGE|domain:localhost",
+            "page:http://127.0.0.1:<PORT>/old-page|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js"
+          ],
+          "request_ids": [
+            "GET script http://localhost:<PORT>/third-party/tracker.js"
+          ]
+        },
+        "page_status": "visited",
+        "reasons": [
+          "domain_used_by_page",
+          "hosted_resource_requested"
+        ],
+        "request_count": 1,
+        "stable_key": "page:http://127.0.0.1:<PORT>/old-page",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 1,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "title": "Redirect Target — Fixture Site",
+        "url": "http://127.0.0.1:<PORT>/old-page"
+      }
+    ],
+    "resources": [
+      {
+        "evidence": {
+          "edge_ids": [
+            "page:http://127.0.0.1:<PORT>/about|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js",
+            "page:http://127.0.0.1:<PORT>/blog|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js",
+            "page:http://127.0.0.1:<PORT>/contact|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js",
+            "page:http://127.0.0.1:<PORT>/old-page|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js",
+            "page:http://127.0.0.1:<PORT>/|PAGE_REQUESTED|resource:http://localhost:<PORT>/third-party/tracker.js",
+            "resource:http://localhost:<PORT>/third-party/tracker.js|RESOURCE_HOSTED_ON|domain:localhost"
+          ],
+          "request_ids": [
+            "GET script http://localhost:<PORT>/third-party/tracker.js",
+            "GET script http://localhost:<PORT>/third-party/tracker.js",
+            "GET script http://localhost:<PORT>/third-party/tracker.js",
+            "GET script http://localhost:<PORT>/third-party/tracker.js",
+            "GET script http://localhost:<PORT>/third-party/tracker.js"
+          ]
+        },
+        "hostname": "localhost",
+        "is_first_party": false,
+        "norm_key": "http://localhost:<PORT>/third-party/tracker.js",
+        "request_count": 5,
+        "requesting_page_node_ids": [
+          "page:http://127.0.0.1:<PORT>/",
+          "page:http://127.0.0.1:<PORT>/about",
+          "page:http://127.0.0.1:<PORT>/blog",
+          "page:http://127.0.0.1:<PORT>/contact",
+          "page:http://127.0.0.1:<PORT>/old-page"
+        ],
+        "resource_types": [
+          "script"
+        ],
+        "stable_key": "resource:http://localhost:<PORT>/third-party/tracker.js",
+        "status_mix": {
+          "blocked": 0,
+          "failed": 0,
+          "http_status_counts": [
+            {
+              "count": 5,
+              "status_code": 200
+            }
+          ],
+          "unfinished": 0,
+          "unknown": 0
+        },
+        "url": "http://localhost:<PORT>/third-party/tracker.js"
+      }
+    ],
+    "scan_id": "<SCAN_ID>",
+    "status": "completed",
+    "summary": {
+      "blocked_requests": 0,
+      "failed_requests": 0,
+      "pages": 5,
+      "requests": 5,
+      "resources": 1
+    }
+  }
+}

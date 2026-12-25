@@ -571,3 +571,62 @@ export interface ScanComparisonResponse {
   resources: ComparisonSection<ResourceAttributes>;
   limitations: string;
 }
+
+/** Mirror of backend BlastRadiusEvidenceOut. */
+export interface BlastRadiusEvidence {
+  edge_ids: number[];
+  request_ids: number[];
+}
+
+/** Mirror of backend BlastRadiusPageOut. */
+export interface BlastRadiusPage {
+  node_id: number;
+  stable_key: string;
+  url: string;
+  title: string | null;
+  depth: number | null;
+  page_status: string | null;
+  reasons: string[];
+  request_count: number;
+  status_mix: StatusMix;
+  evidence: BlastRadiusEvidence;
+}
+
+/** Mirror of backend BlastRadiusResourceOut. */
+export interface BlastRadiusResource {
+  node_id: number;
+  stable_key: string;
+  url: string;
+  norm_key: string;
+  hostname: string;
+  resource_types: string[];
+  is_first_party: boolean;
+  request_count: number;
+  status_mix: StatusMix;
+  requesting_page_node_ids: number[];
+  evidence: BlastRadiusEvidence;
+}
+
+/** Mirror of backend BlastRadiusSummaryOut. */
+export interface BlastRadiusSummary {
+  pages: number;
+  resources: number;
+  requests: number;
+  blocked_requests: number;
+  failed_requests: number;
+}
+
+/** Mirror of backend ScanBlastRadiusResponse (`GET /api/scans/{scan_id}/blast-radius`). */
+export interface ScanBlastRadiusResponse {
+  scan_id: string;
+  status: ScanStatus;
+  domain: string;
+  hostnames: string[];
+  is_first_party: boolean;
+  estimate: boolean;
+  basis: string;
+  summary: BlastRadiusSummary;
+  pages: BlastRadiusPage[];
+  resources: BlastRadiusResource[];
+  limitations: string;
+}

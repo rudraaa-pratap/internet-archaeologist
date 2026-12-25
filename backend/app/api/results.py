@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.analysis.blast_radius import BlastRadiusResult, build_blast_radius
 from app.analysis.comparison import (
     DomainAttributes,
     PageAttributes,
@@ -47,6 +48,10 @@ from app.schemas import (
     ApiPatternClusterOut,
     ApiStatusCountOut,
     AttributeChangeOut,
+    BlastRadiusEvidenceOut,
+    BlastRadiusPageOut,
+    BlastRadiusResourceOut,
+    BlastRadiusSummaryOut,
     CategoryDomainEvidenceOut,
     ComparabilityWarningOut,
     ComparisonSummaryOut,
@@ -78,6 +83,7 @@ from app.schemas import (
     RetainedDomainOut,
     RetainedPageOut,
     RetainedResourceOut,
+    ScanBlastRadiusResponse,
     ScanComparisonResponse,
     ScanExportResponse,
     ScanGraphResponse,
@@ -508,6 +514,91 @@ def get_scan_graph(
             for edge in selected_edges
         ],
     )
+
+
+def _blast_radius_response(result: BlastRadiusResult) -> ScanBlastRadiusResponse:
+    return ScanBlastRadiusResponse(
+        scan_id=result.scan_id,
+        status=result.status,
+        domain=result.domain,
+        hostnames=list(result.hostnames),
+        is_first_party=result.is_first_party,
+        estimate=result.estimate,
+        basis=result.basis,
+        summary=BlastRadiusSummaryOut(
+            pages=result.summary.pages,
+            resources=result.summary.resources,
+            requests=result.summary.requests,
+            blocked_requests=result.summary.blocked_requests,
+            failed_requests=result.summary.failed_requests,
+        ),
+        pages=[
+            BlastRadiusPageOut(
+                node_id=item.node_id,
+                stable_key=item.stable_key,
+                url=item.url,
+                title=item.title,
+                depth=item.depth,
+                page_status=item.page_status,
+                reasons=list(item.reasons),
+                request_count=item.request_count,
+                status_mix=_status_mix_out(item.status_mix),
+                evidence=BlastRadiusEvidenceOut(
+                    edge_ids=list(item.evidence.edge_ids),
+                    request_ids=list(item.evidence.request_ids),
+                ),
+            )
+            for item in result.pages
+        ],
+        resources=[
+            BlastRadiusResourceOut(
+                node_id=item.node_id,
+                stable_key=item.stable_key,
+                url=item.url,
+                norm_key=item.norm_key,
+                hostname=item.hostname,
+                resource_types=list(item.resource_types),
+                is_first_party=item.is_first_party,
+                request_count=item.request_count,
+                status_mix=_status_mix_out(item.status_mix),
+                requesting_page_node_ids=list(item.requesting_page_node_ids),
+                evidence=BlastRadiusEvidenceOut(
+                    edge_ids=list(item.evidence.edge_ids),
+                    request_ids=list(item.evidence.request_ids),
+                ),
+            )
+            for item in result.resources
+        ],
+        limitations=result.limitations,
+    )
+
+
+@router.get("/{scan_id}/blast-radius", response_model=ScanBlastRadiusResponse)
+def get_scan_blast_radius(
+    scan_id: str,
+    domain: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> ScanBlastRadiusResponse:
+    """Return a captured-graph blast-radius estimate for one observed domain."""
+    scan = _get_scan_or_404(db, scan_id)
+    resolved_domain = _resolve_graph_domain(db, scan_id, domain)
+    snapshot = _load_scan_snapshot(db, scan)
+    nodes = db.scalars(
+        select(Node).where(Node.scan_id == scan_id).order_by(Node.id.asc())
+    ).all()
+    edges = db.scalars(
+        select(Edge).where(Edge.scan_id == scan_id).order_by(Edge.id.asc())
+    ).all()
+    result = build_blast_radius(
+        snapshot.scan,
+        snapshot.pages,
+        snapshot.requests,
+        nodes,
+        edges,
+        snapshot.domains,
+        resolved_domain,
+    )
+    return _blast_radius_response(result)
 
 
 def _ensure_utc(dt: datetime) -> datetime:

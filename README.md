@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Historical comparison and blast radius are being added in Phase 9 (9a scan history and environment metadata are implemented; comparison and blast radius are pending). The AI assistant (post-MVP Phase 10) is not implemented. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, 8c live progress streaming/live overview graph snapshots, and 8d dashboard SSE live progress with live graph growth are implemented.
+- Historical comparison and the captured-graph blast-radius estimate are implemented in Phase 9 (9a–9e); the optional isolated replay blast-radius v2 (9f) is not implemented. The AI assistant (post-MVP Phase 10) is not implemented. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, 8c live progress streaming/live overview graph snapshots, and 8d dashboard SSE live progress with live graph growth are implemented.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -596,4 +596,38 @@ npm test
 npm run build
 ```
 
-Blast radius (9e–9f) is pending.
+### Part 9e: Captured-graph blast radius (implemented)
+- Added `backend/app/analysis/blast_radius.py`: a pure, deterministic **captured-graph estimate** built from stored graph nodes/edges and requests. It performs a direct reverse traversal from one resolved domain:
+  - Pages with a `DOMAIN_USED_BY_PAGE` edge to the domain node, plus pages with `PAGE_REQUESTED` edges to resources `RESOURCE_HOSTED_ON` that domain; each page reports its connection reasons, request count, exclusive status mix (`blocked`/`failed`/`unfinished`/`unknown` precedence), and graph edge evidence IDs.
+  - Resources with a `RESOURCE_HOSTED_ON` edge to the domain node, including blocked/failed resources; each reports URL, hostname, resource types, first-party flag, request count, status mix, requesting page node IDs, and evidence IDs.
+  - Request counts/status mixes include stored requests from in-scope pages; summary counts cover pages, resources, requests to the domain, blocked requests, and failed requests. No document requests become resources, matching the graph builder.
+  - Explicitly labeled as an estimate with static limitations: it does not simulate blocking a domain and does not establish runtime dependency, failure, security, or privacy impact.
+- Added `GET /api/scans/{scan_id}/blast-radius?domain=<registrable-or-hostname>` in `backend/app/api/results.py` with Pydantic response models in `backend/app/schemas.py`; no database schema changes or new dependencies.
+  - Hostnames resolve to their observed registrable domain; missing/blank domain → `400 DOMAIN_REQUIRED`, unobserved domain → `400 UNKNOWN_DOMAIN`, unknown scan → `404 SCAN_NOT_FOUND`.
+  - Non-terminal scans return `200` with the stored/empty partial graph state, matching `/graph`.
+- Added deterministic golden fixture `backend/tests/golden/fixture_blast_radius.json` and `backend/scripts/regenerate_golden_blast_radius.py` (use `--confirm` to rewrite; scan/row IDs and the fixture port are canonicalized).
+- Added frontend support:
+  - `frontend/src/api/blastRadius.ts`, typed mirrors in `frontend/src/types/api.ts`, and pure helpers in `frontend/src/components/blastRadiusModel.ts`.
+  - `frontend/src/components/BlastRadiusPanel.tsx` gated on terminal scan status and explicit domain submission, loading/empty/error/retry states, summary cards, connected pages/resources, plain-text limitations, and evidence buttons that open the existing evidence drawer.
+  - Domain nodes in `NodeDetails` offer **Show blast radius**, wired through `GraphView` and `DashboardPage` so selecting a domain from the graph opens the estimate for that domain.
+  - All scanned/backend values render as plain text only (no anchors, HTML, `title` attributes, or browser storage); in-flight fetches abort on unmount/domain change.
+
+Example:
+```bash
+curl -s "http://127.0.0.1:8000/api/scans/<scan_id>/blast-radius?domain=localhost" | python3 -m json.tool
+```
+
+Regenerate the golden fixture from `backend/`:
+```bash
+python3 scripts/regenerate_golden_blast_radius.py            # verify/diff only
+python3 scripts/regenerate_golden_blast_radius.py --confirm  # rewrite fixture
+```
+
+Run the Phase 9e tests from `backend/` and `frontend/`:
+```bash
+python3 -m pytest -q tests/test_blast_radius.py
+npm test
+npm run build
+```
+
+Blast radius v2 (optional isolated replay, 9f) is pending.

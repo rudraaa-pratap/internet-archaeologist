@@ -550,6 +550,120 @@ describe('scan dashboard', () => {
     expect(fetchMock).toHaveBeenCalledTimes(7);
   });
 
+  it('shows a captured-graph blast-radius estimate for an entered domain', async () => {
+    const fetchMock = setupFetch();
+    const sse = controlledSse();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(makeCreateResponse(), 201))
+      .mockResolvedValueOnce(sse.response)
+      .mockResolvedValueOnce(jsonResponse(makeIntelligence()))
+      .mockResolvedValueOnce(jsonResponse(makePerformance()))
+      .mockResolvedValueOnce(jsonResponse(makeGraph()))
+      .mockResolvedValueOnce(jsonResponse(makePages()))
+      .mockResolvedValueOnce(jsonResponse(makeRequests()))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          scan_id: 'scan-1',
+          status: 'completed',
+          domain: 'localhost',
+          hostnames: ['localhost'],
+          is_first_party: false,
+          estimate: true,
+          basis: 'captured_graph',
+          summary: {
+            pages: 1,
+            resources: 1,
+            requests: 1,
+            blocked_requests: 0,
+            failed_requests: 0,
+          },
+          pages: [
+            {
+              node_id: 1,
+              stable_key: 'page:http://127.0.0.1:8001/',
+              url: 'http://127.0.0.1:8001/',
+              title: 'Fixture Home',
+              depth: 0,
+              page_status: 'visited',
+              reasons: ['domain_used_by_page', 'hosted_resource_requested'],
+              request_count: 1,
+              status_mix: {
+                http_status_counts: [{ status_code: 200, count: 1 }],
+                blocked: 0,
+                failed: 0,
+                unfinished: 0,
+                unknown: 0,
+              },
+              evidence: { edge_ids: [14], request_ids: [8] },
+            },
+          ],
+          resources: [
+            {
+              node_id: 7,
+              stable_key: 'resource:http://localhost:8001/third-party/tracker.js',
+              url: 'http://localhost:8001/third-party/tracker.js',
+              norm_key: 'http://localhost:8001/third-party/tracker.js',
+              hostname: 'localhost',
+              resource_types: ['script'],
+              is_first_party: false,
+              request_count: 1,
+              status_mix: {
+                http_status_counts: [{ status_code: 200, count: 1 }],
+                blocked: 0,
+                failed: 0,
+                unfinished: 0,
+                unknown: 0,
+              },
+              requesting_page_node_ids: [1],
+              evidence: { edge_ids: [23], request_ids: [8] },
+            },
+          ],
+          limitations: 'Captured-graph estimate derived only from stored observations.',
+        }),
+      );
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'http://127.0.0.1:8001/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    await flushAsync();
+    await act(async () => {
+      sse.emit(
+        makeBatch(
+          1,
+          makeStatus({ status: 'completed', elapsed_ms: 2500 }),
+          makeGraph({ status: 'completed' }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    await flushAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+
+    const blastRegion = screen.getByRole('region', { name: 'Blast radius' });
+    fireEvent.change(within(blastRegion).getByLabelText('Domain or hostname'), {
+      target: { value: 'localhost' },
+    });
+    fireEvent.click(within(blastRegion).getByRole('button', { name: 'Show blast radius' }));
+    await flushAsync();
+
+    expect(fetchMock.mock.calls[7]?.[0]).toBe(
+      '/api/scans/scan-1/blast-radius?domain=localhost',
+    );
+    expect(
+      within(blastRegion).getByText('Third-party · localhost'),
+    ).toBeInTheDocument();
+    expect(
+      within(blastRegion).getByText('http://localhost:8001/third-party/tracker.js'),
+    ).toBeInTheDocument();
+    expect(
+      within(blastRegion).getByText(
+        'Captured-graph estimate derived only from stored observations.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('renders live overview graph snapshots from the SSE stream while a scan is running', async () => {
     const fetchMock = setupFetch();
     const sse = controlledSse();

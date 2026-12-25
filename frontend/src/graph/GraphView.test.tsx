@@ -901,6 +901,36 @@ describe('GraphView', () => {
     ]);
   });
 
+  it('offers a blast-radius action for selected domain nodes', async () => {
+    const fetchMock = stubFetch();
+    const onShowBlastRadius = vi.fn();
+    render(
+      <GraphView
+        scanId="scan-1"
+        scanStatus="completed"
+        onShowBlastRadius={onShowBlastRadius}
+      />,
+    );
+    await waitForGraph(fetchMock, 1, '4 nodes · 6 edges');
+
+    act(() => {
+      latestCy().emitTapNode('4');
+    });
+    const details = screen.getByRole('complementary', { name: 'Selected node details' });
+    fireEvent.click(within(details).getByRole('button', { name: 'Show blast radius' }));
+    expect(onShowBlastRadius).toHaveBeenCalledWith('localhost');
+
+    act(() => {
+      latestCy().emitTapNode('1');
+    });
+    expect(
+      within(screen.getByRole('complementary', { name: 'Selected node details' })).queryByRole(
+        'button',
+        { name: 'Show blast radius' },
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it('shows an empty state for filtered graphs and clears filters', async () => {
     const fetchMock = stubFetch((url) => {
       const parsed = new URL(url, 'http://localhost');

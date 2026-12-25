@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toApiError, type ApiError } from '../api/errors';
 import { isAbortError } from '../api/guards';
 import { createScan } from '../api/scans';
+import { BlastRadiusPanel } from '../components/BlastRadiusPanel';
 import { ComparisonPanel } from '../components/ComparisonPanel';
 import { EvidenceDrawer } from '../components/EvidenceDrawer';
 import { IntelligencePanel } from '../components/IntelligencePanel';
@@ -34,8 +35,13 @@ export function DashboardPage() {
     scanId: string;
     requestKey: number;
   } | null>(null);
+  const [requestedBlastDomain, setRequestedBlastDomain] = useState<{
+    domain: string;
+    requestKey: number;
+  } | null>(null);
   const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
   const baselineRequestSeq = useRef(0);
+  const blastDomainRequestSeq = useRef(0);
   const activeScanId = activeScan?.scanId ?? null;
 
   useEffect(() => {
@@ -49,6 +55,7 @@ export function DashboardPage() {
     setEvidenceSelection(null);
     setWaterfallPageId(null);
     setRequestedBaseline(null);
+    setRequestedBlastDomain(null);
   }, [activeScanId]);
 
   const stream = useScanStream(activeScan?.scanId ?? null);
@@ -125,12 +132,21 @@ export function DashboardPage() {
     });
   }
 
+  function handleShowBlastRadius(domain: string): void {
+    blastDomainRequestSeq.current += 1;
+    setRequestedBlastDomain({
+      domain,
+      requestKey: blastDomainRequestSeq.current,
+    });
+  }
+
   function handleDeletedScan(deletedScanId: string): void {
     if (activeScan?.scanId === deletedScanId) {
       setActiveScan(null);
       setEvidenceSelection(null);
       setWaterfallPageId(null);
       setRequestedBaseline(null);
+      setRequestedBlastDomain(null);
     } else if (requestedBaseline?.scanId === deletedScanId) {
       setRequestedBaseline(null);
     }
@@ -218,6 +234,18 @@ export function DashboardPage() {
           scanId={activeScan?.scanId ?? null}
           scanStatus={scan?.status ?? null}
           liveGraph={stream.graph}
+          selectedEdgeId={
+            evidenceSelection?.kind === 'edge' ? evidenceSelection.edgeId : null
+          }
+          onSelectEdge={(edgeId) => setEvidenceSelection({ kind: 'edge', edgeId })}
+          onShowBlastRadius={handleShowBlastRadius}
+        />
+
+        <BlastRadiusPanel
+          key={`blast-radius-${activeScan?.scanId ?? 'no-scan'}`}
+          scanId={activeScan?.scanId ?? null}
+          scanStatus={scan?.status ?? null}
+          requestedDomain={requestedBlastDomain}
           selectedEdgeId={
             evidenceSelection?.kind === 'edge' ? evidenceSelection.edgeId : null
           }

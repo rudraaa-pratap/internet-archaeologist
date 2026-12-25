@@ -10,6 +10,7 @@ interface NodeDetailsProps {
   selectedNodeId: number | null;
   canExpandDomain?: boolean;
   onExpandDomain: (node: GraphNode) => void;
+  onShowBlastRadius?: (node: GraphNode) => void;
   onSelectEdge: (edgeId: number) => void;
 }
 
@@ -18,6 +19,7 @@ export function NodeDetails({
   selectedNodeId,
   canExpandDomain = true,
   onExpandDomain,
+  onShowBlastRadius,
   onSelectEdge,
 }: NodeDetailsProps) {
   const selectedNode =
@@ -58,13 +60,24 @@ export function NodeDetails({
       </div>
 
       {selectedNode.node_type === 'domain' && canExpandDomain && (
-        <button
-          type="button"
-          onClick={() => onExpandDomain(selectedNode)}
-          className="w-full rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
-        >
-          Expand domain
-        </button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => onExpandDomain(selectedNode)}
+            className="w-full rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
+          >
+            Expand domain
+          </button>
+          {onShowBlastRadius !== undefined && (
+            <button
+              type="button"
+              onClick={() => onShowBlastRadius(selectedNode)}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            >
+              Show blast radius
+            </button>
+          )}
+        </div>
       )}
 
       {detail.counts.length > 0 && (
