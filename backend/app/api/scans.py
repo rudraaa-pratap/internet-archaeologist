@@ -89,7 +89,20 @@ class ScanCoordinator:
         self.crawl_fn = crawl_fn
         self.active_scan_id: str | None = None
         self.active_task: asyncio.Task[None] | None = None
+        self.active_replay = False
         self.cancel_events: dict[str, tuple[asyncio.Event, asyncio.AbstractEventLoop]] = {}
+
+    def try_begin_replay(self) -> bool:
+        """Reserve the single browser slot for an isolated blast-radius replay."""
+        with self.lock:
+            if self.active_replay:
+                return False
+            self.active_replay = True
+            return True
+
+    def end_replay(self) -> None:
+        with self.lock:
+            self.active_replay = False
 
     def register_cancel_event(self, scan_id: str, loop: asyncio.AbstractEventLoop) -> asyncio.Event:
         with self.lock:
@@ -492,7 +505,11 @@ async def create_scan(
                 active_db_scan = db.scalar(
                     select(Scan.id).where(Scan.status.in_(("queued", "running"))).limit(1)
                 )
-                if coordinator.active_scan_id is not None or active_db_scan is not None:
+                if (
+                    coordinator.active_scan_id is not None
+                    or coordinator.active_replay
+                    or active_db_scan is not None
+                ):
                     raise ApiError(
                         status_code=status.HTTP_409_CONFLICT,
                         code="SCAN_ALREADY_RUNNING",

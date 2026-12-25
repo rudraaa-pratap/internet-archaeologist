@@ -22,6 +22,7 @@ are never relaxed by the public flag, and DEV_ALLOW_LOCALHOST rules are unchange
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import platform
@@ -58,6 +59,7 @@ from app.config import (
 )
 from app.scanner import url_policy
 from app.scanner.collectors import PageRequestCollector, ROUTE_GUARD_BLOCKED_CODE
+from app.scanner.domain_block import normalize_blocked_domains, url_matches_blocked_domains
 from app.scanner.egress_proxy import BlockReason, EgressProxy, ProxyDecision
 from app.scanner.safe_observations import (
     DOM_MARKER_ATTRIBUTES,
@@ -308,11 +310,13 @@ class BrowserSession:
         route_guard_enabled: bool = True,
         launch_args: tuple[str, ...] = CHROMIUM_LAUNCH_ARGS,
         resolver: url_policy.HostResolver | None = None,
+        blocked_domains: Sequence[str] = (),
     ) -> None:
         self.allowed_hosts = allowed_hosts
         self.allowed_port = allowed_port
         self.headless = headless
         self.user_agent = user_agent
+        self.blocked_domains = normalize_blocked_domains(blocked_domains)
         self._route_guard_enabled = route_guard_enabled
         effective_launch_args = tuple(launch_args)
         if is_chromium_container_mode_enabled():
@@ -332,6 +336,7 @@ class BrowserSession:
                 allow_localhost=None,
                 allowed_hosts=self.allowed_hosts,
                 allowed_port=_resolve_fixture_port(self.allowed_port),
+                blocked_domains=self.blocked_domains,
                 resolver=resolver,
             )
         )
@@ -464,6 +469,12 @@ class BrowserSession:
         if req.resource_type == "websocket" or req_url.lower().startswith(("ws://", "wss://")):
             self._notify_collector_route_blocked(req, BlockReason.WEBSOCKET_BLOCKED.value)
             self._record_block(route, f"WebSocket request blocked: {req_url}")
+            await self._abort_safely(route, "blockedbyclient")
+            return
+
+        if url_matches_blocked_domains(req_url, self.blocked_domains):
+            self._notify_collector_route_blocked(req, BlockReason.DOMAIN_BLOCKED.value)
+            self._record_block(route, BlockReason.DOMAIN_BLOCKED.value)
             await self._abort_safely(route, "blockedbyclient")
             return
 

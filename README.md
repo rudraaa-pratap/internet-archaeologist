@@ -2,7 +2,7 @@
 
 An evidence-backed website investigation tool that launches an isolated headless browser, runs a bounded same-origin crawl, captures observed network requests, and builds an interactive page–domain–resource graph.
 
-> **Scope note:** This project implements the MVP (Phases 0–6 of `guide.pdf`) plus post-MVP Phases 7 and 8. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and evidence UI plus Phase 8 performance findings, waterfall, and live SSE progress are implemented; Phase 9a scan history and environment metadata are implemented; 9b comparison engine is implemented below. See `RELEASE_NOTES.md` for release status, verification results, and remaining clean-machine Docker checks.
+> **Scope note:** This project implements the MVP (Phases 0–6 of `guide.pdf`) plus post-MVP Phases 7 and 8. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and evidence UI plus Phase 8 performance findings, waterfall, and live SSE progress are implemented; Phase 9 scan history, comparison, captured-graph blast-radius estimate (9a–9e), and optional isolated replay blast-radius v2 (9f) are implemented below. See `RELEASE_NOTES.md` for release status, verification results, and remaining clean-machine Docker checks.
 >
 > **MVP release status:** Local fixture verification passes. Docker build/run and the clean-machine checklist still need to be executed on a Docker host; public-target scanning remains off by default and blocked until that checklist passes. See `RELEASE_NOTES.md`.
 
@@ -21,7 +21,7 @@ An evidence-backed website investigation tool that launches an isolated headless
 - Content behind authentication, paywalls, CAPTCHAs, or rate limits (never bypassed).
 - Data transmitted via blocked channels (service workers, WebSockets, non-proxied UDP/WebRTC) or unvisited paths beyond configured crawl depth/page limits.
 - Full request/response bodies, cookies, or `Authorization` headers (explicitly dropped/never persisted).
-- Historical comparison and the captured-graph blast-radius estimate are implemented in Phase 9 (9a–9e); the optional isolated replay blast-radius v2 (9f) is not implemented. The AI assistant (post-MVP Phase 10) is not implemented. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, 8c live progress streaming/live overview graph snapshots, and 8d dashboard SSE live progress with live graph growth are implemented.
+- Historical comparison, the captured-graph blast-radius estimate, and the optional isolated replay blast-radius v2 (9f) are implemented in Phase 9 (9a–9f). The AI assistant (post-MVP Phase 10) is not implemented. Phase 7 technology fingerprinting, API pattern clustering, third-party categories, and their Observed/Inferred/Unknown evidence UI are implemented; see the Phase 7 section below. Phase 8a performance findings and waterfall APIs, 8b dashboard performance and waterfall UI, 8c live progress streaming/live overview graph snapshots, and 8d dashboard SSE live progress with live graph growth are implemented.
 
 ### Responsible Use
 Scan only websites you own or have explicit permission to inspect. Do not attempt to bypass authentication, CAPTCHAs, or rate limits.
@@ -630,4 +630,35 @@ npm test
 npm run build
 ```
 
-Blast radius v2 (optional isolated replay, 9f) is pending.
+### Part 9f: Blast radius v2 — isolated domain-blocking replay (implemented)
+- Added `POST /api/scans/{scan_id}/blast-radius/replay?domain=<registrable-or-hostname>` in `backend/app/api/results.py` with Pydantic request/response models in `backend/app/schemas.py`; no database schema changes or new dependencies.
+  - Resolves the domain with the same rules as 9e (`400 DOMAIN_REQUIRED`, `400 UNKNOWN_DOMAIN`, `404 SCAN_NOT_FOUND`). Non-terminal baseline scans return `409 SCAN_ACTIVE`; an active scan or another replay returns `409 SCAN_ACTIVE` / `409 REPLAY_ALREADY_RUNNING` through the existing single-browser-slot coordinator. Unexpected runner failures return `500 REPLAY_FAILED`.
+  - The endpoint never persists replay pages, requests, nodes, edges, warnings, or a new scan. Row counts and baseline scan state are unchanged after replay.
+- Added shared subdomain-aware domain blocking in `backend/app/scanner/domain_block.py` (blocking `example.com` also blocks `cdn.example.com` but not `notexample.com`):
+  - `EgressProxy` accepts `blocked_domains` and rejects matching HTTP and `CONNECT` requests before port checks, DNS resolution, or upstream connections with HTTP `403` and `x-proxy-block-reason: DOMAIN_BLOCKED`, recording a denied `DOMAIN_BLOCKED` decision with zero upstream connections and no resolved IP.
+  - `BrowserSession` passes `blocked_domains` to its owned proxy and the `page.route` guard aborts matching requests with the same fixed block reason. `BlockReason.DOMAIN_BLOCKED` is part of the existing fixed block-reason vocabulary.
+- Added bounded transient replay runner `backend/app/scanner/replay.py`:
+  - Re-visits only stored baseline `visited` pages in ascending page order using a fresh `BrowserSession` / Chromium context / `EgressProxy` (all existing fixture-only/public-target gates, fresh-context isolation, and proxy routing remain in force). The selected domain plus its observed hostnames are blocked.
+  - Clamps stored `page_timeout_ms`/`settle_time_ms` to server caps, caps pages at `MAX_PAGES_CAP`, enforces `SCAN_TOTAL_TIMEOUT_S`, `MAX_REQUESTS_PER_PAGE`, per-host throttling, and `robots.txt` checks (skipping the robots fetch only when the origin itself is the intentionally blocked host).
+  - Skips baseline pages whose stored redacted URL contains `[REDACTED]` query values (original values are intentionally not retained), malformed/out-of-scope URLs, robots-disallowed pages, or pages beyond the cap/timeout, reporting explicit `skipped` outcomes and warnings.
+  - Captures requests with `PageRequestCollector(persist=False)` (same event/proxy-correlation semantics, zero SQLite writes) and closes the browser context, browser, Playwright, and proxy in `finally`.
+- Added pure comparison `backend/app/analysis/blast_radius_replay.py`:
+  - Compares replay page outcomes, new/request errors, baseline resources that loaded in the baseline but were not requested/blocked/failed/unfinished/HTTP-error in replay, and allowlisted DOM marker changes for pages that rendered (`visited`/`http_error`). Resources already failing in the baseline are reported under errors, not missing resources.
+  - Response includes `basis: "isolated_replay"`, summary counters, page outcomes, errors (`new_in_replay`), missing resources (`is_blocked_domain`, reason, replay outcome), DOM marker changes, replay warnings, and static limitations clearly labeling results as one controlled replay observation, not proof of production impact.
+- Frontend updates:
+  - `frontend/src/api/blastRadius.ts` adds `replayScanBlastRadius` (`POST`) with payload guards; `frontend/src/types/api.ts` mirrors the replay response; `frontend/src/api/errors.ts` maps `REPLAY_ALREADY_RUNNING` and `REPLAY_FAILED`; `frontend/src/components/blastRadiusModel.ts` adds replay label/detail helpers.
+  - `BlastRadiusPanel` adds an explicit **Run isolated replay** action after the captured-graph estimate loads (never auto-run), loading status, abort on unmount/domain change, error/retry, and plain-text rendering of replay summary, warnings, page outcomes, missing resources, errors, DOM marker changes, and limitations. No replay results are stored in browser storage.
+
+Example:
+```bash
+curl -s -X POST "http://127.0.0.1:8000/api/scans/<scan_id>/blast-radius/replay?domain=localhost" | python3 -m json.tool
+```
+
+Run the Phase 9f tests from `backend/` and `frontend/`:
+```bash
+python3 -m pytest -q tests/test_blast_radius_replay.py
+npm test
+npm run build
+```
+
+Phase 9 (9a–9f) is complete; the post-MVP AI assistant (Phase 10) remains out of scope.

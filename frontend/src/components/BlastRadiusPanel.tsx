@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { getScanBlastRadius } from '../api/blastRadius';
+import { getScanBlastRadius, replayScanBlastRadius } from '../api/blastRadius';
 import { toApiError, type ApiError } from '../api/errors';
 import { isAbortError } from '../api/guards';
 import type {
   BlastRadiusPage,
   BlastRadiusResource,
+  ScanBlastRadiusReplayResponse,
   ScanBlastRadiusResponse,
   ScanStatus,
 } from '../types/api';
@@ -16,6 +17,14 @@ import {
   pageBlastSubtitle,
   partyLabel,
   primaryEvidenceEdgeId,
+  replayErrorDetail,
+  replayErrorKindLabel,
+  replayErrorSourceLabel,
+  replayMarkerChangeDetail,
+  replayMissingResourceDetail,
+  replayOutcomeLabel,
+  replayPageBaselineDetail,
+  replayPageOutcomeDetail,
   requestCountLabel,
   requestingPagesLabel,
   resourceTypesLabel,
@@ -157,6 +166,141 @@ function ResourceCard({
   );
 }
 
+function ReplayResults({ replay }: { replay: ScanBlastRadiusReplayResponse }) {
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-sm font-semibold text-slate-800">Replay comparison</h4>
+        <span className="inline-flex shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">
+          Controlled replay
+        </span>
+        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+          {partyLabel(replay.is_first_party)} · {replay.domain}
+        </span>
+      </div>
+      <dl className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <SummaryCard label="Replayed pages" value={replay.summary.replayed_pages} />
+        <SummaryCard label="Missing resources" value={replay.summary.missing_resources} />
+        <SummaryCard label="New errors" value={replay.summary.new_errors} />
+        <SummaryCard label="DOM marker changes" value={replay.summary.dom_marker_changes} />
+        <SummaryCard label="Blocked requests" value={replay.summary.replay_blocked_requests} />
+      </dl>
+      <p className="break-words text-xs text-slate-600">
+        Baseline pages: {replay.summary.baseline_pages} · Skipped pages:{' '}
+        {replay.summary.skipped_pages} · Navigation errors: {replay.summary.navigation_errors} ·
+        Replay requests: {replay.summary.replay_requests} · Replay failed requests:{' '}
+        {replay.summary.replay_failed_requests}
+      </p>
+      {replay.warnings.length > 0 && (
+        <div>
+          <h5 className="text-xs font-semibold text-amber-900">
+            Replay warnings ({replay.warnings.length})
+          </h5>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-xs text-amber-800">
+            {replay.warnings.map((warning, index) => (
+              <li key={`${index}-${warning}`} className="break-words">
+                {warning}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <Section
+        id="blast-radius-replay-pages-heading"
+        title="Replay page outcomes"
+        count={replay.pages.length}
+        emptyMessage="No baseline visited pages were available for isolated replay."
+      >
+        <ul className="space-y-2">
+          {replay.pages.map((page) => (
+            <li key={page.stable_key} className="rounded-md border border-slate-200 bg-white p-3">
+              <p className="break-all text-sm font-medium text-slate-900">{page.url}</p>
+              <p className="mt-1 break-words text-xs text-slate-600">
+                Baseline: {replayPageBaselineDetail(page)}
+              </p>
+              <p className="mt-1 break-words text-xs text-slate-600">
+                Replay: {replayOutcomeLabel(page.replay_outcome)} ·{' '}
+                {replayPageOutcomeDetail(page)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section
+        id="blast-radius-replay-missing-heading"
+        title="Missing resources"
+        count={replay.missing_resources.length}
+        emptyMessage="No baseline resources went missing in isolated replay."
+      >
+        <ul className="space-y-2">
+          {replay.missing_resources.map((item) => (
+            <li
+              key={`${item.page_stable_key}-${item.stable_key}`}
+              className="rounded-md border border-slate-200 bg-white p-3"
+            >
+              <p className="break-all text-sm font-medium text-slate-900">{item.url}</p>
+              <p className="mt-1 break-all text-xs text-slate-600">Page: {item.page_url}</p>
+              <p className="mt-1 break-words text-xs text-slate-600">
+                {replayMissingResourceDetail(item)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section
+        id="blast-radius-replay-errors-heading"
+        title="Replay errors"
+        count={replay.errors.length}
+        emptyMessage="No replay errors were observed."
+      >
+        <ul className="space-y-2">
+          {replay.errors.map((item, index) => (
+            <li
+              key={`${item.page_stable_key}-${item.source}-${item.url}-${item.kind}-${index}`}
+              className="rounded-md border border-slate-200 bg-white p-3"
+            >
+              <p className="break-all text-sm font-medium text-slate-900">{item.url}</p>
+              <p className="mt-1 break-all text-xs text-slate-600">Page: {item.page_url}</p>
+              <p className="mt-1 break-words text-xs text-slate-600">
+                {replayErrorSourceLabel(item.source)} · {replayErrorKindLabel(item.kind)} ·{' '}
+                {replayErrorDetail(item)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section
+        id="blast-radius-replay-markers-heading"
+        title="DOM marker changes"
+        count={replay.dom_marker_changes.length}
+        emptyMessage="No allowlisted DOM marker changes were observed."
+      >
+        <ul className="space-y-2">
+          {replay.dom_marker_changes.map((change) => (
+            <li
+              key={`${change.page_stable_key}-${change.key}`}
+              className="rounded-md border border-slate-200 bg-white p-3"
+            >
+              <p className="break-all text-sm font-medium text-slate-900">{change.page_url}</p>
+              <p className="mt-1 break-words text-xs text-slate-600">
+                {replayMarkerChangeDetail(change)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <p className="border-t border-slate-200 pt-3 text-xs text-slate-500">
+        {replay.limitations}
+      </p>
+    </div>
+  );
+}
+
 export function BlastRadiusPanel({
   scanId,
   scanStatus,
@@ -170,10 +314,29 @@ export function BlastRadiusPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+  const [replayDomain, setReplayDomain] = useState<string | null>(null);
+  const [replayToken, setReplayToken] = useState(0);
+  const [replay, setReplay] = useState<ScanBlastRadiusReplayResponse | null>(null);
+  const [replayLoading, setReplayLoading] = useState(false);
+  const [replayError, setReplayError] = useState<ApiError | null>(null);
   const lastAppliedRequestKey = useRef<number | null>(null);
 
   const terminal = scanStatus !== null && isTerminalStatus(scanStatus);
   const canFetch = scanId !== null && terminal && activeDomain !== null;
+  const canReplay =
+    scanId !== null && terminal && replayDomain !== null && replayToken > 0;
+
+  function clearReplay(): void {
+    setReplayDomain(null);
+    setReplay(null);
+    setReplayError(null);
+    setReplayLoading(false);
+    setReplayToken(0);
+  }
+
+  useEffect(() => {
+    clearReplay();
+  }, [scanId]);
 
   useEffect(() => {
     if (
@@ -183,6 +346,7 @@ export function BlastRadiusPanel({
       return;
     }
     lastAppliedRequestKey.current = requestedDomain.requestKey;
+    clearReplay();
     setDomainInput(requestedDomain.domain);
     setActiveDomain(requestedDomain.domain);
     setRetryToken((value) => value + 1);
@@ -221,14 +385,58 @@ export function BlastRadiusPanel({
     };
   }, [canFetch, scanId, activeDomain, retryToken]);
 
+  useEffect(() => {
+    if (!canReplay || scanId === null || replayDomain === null) {
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setReplayLoading(true);
+    setReplayError(null);
+    setReplay(null);
+
+    replayScanBlastRadius(scanId, replayDomain, controller.signal)
+      .then((response) => {
+        if (!active) {
+          return;
+        }
+        setReplay(response);
+        setReplayLoading(false);
+      })
+      .catch((caught: unknown) => {
+        if (!active || isAbortError(caught)) {
+          return;
+        }
+        setReplay(null);
+        setReplayError(toApiError(caught));
+        setReplayLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [canReplay, scanId, replayDomain, replayToken]);
+
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const trimmed = domainInput.trim();
     if (trimmed.length === 0 || !terminal) {
       return;
     }
+    clearReplay();
     setActiveDomain(trimmed);
     setRetryToken((value) => value + 1);
+  }
+
+  function startReplay(domain: string): void {
+    if (scanId === null || !terminal || replayLoading) {
+      return;
+    }
+    setReplayDomain(domain);
+    setReplayError(null);
+    setReplay(null);
+    setReplayToken((value) => value + 1);
   }
 
   const showLoading = canFetch && (loading || (data === null && error === null));
@@ -251,7 +459,8 @@ export function BlastRadiusPanel({
           </div>
           <p className="mt-1 text-xs text-slate-500">
             Reverse traversal from a selected domain to the pages and resources connected to it in
-            the stored observed graph. This is an estimate, not a blocking simulation.
+            the stored observed graph. The captured-graph view is an estimate; isolated replay is a
+            separate controlled run that blocks the domain in a fresh browser session.
           </p>
         </div>
         {loaded !== null && (
@@ -380,6 +589,53 @@ export function BlastRadiusPanel({
               <p className="border-t border-slate-200 pt-3 text-xs text-slate-500">
                 {loaded.limitations}
               </p>
+
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-800">Isolated replay</h3>
+                    <p className="mt-1 text-xs text-slate-600">
+                      Re-visit the stored baseline pages in a fresh browser session with{' '}
+                      {loaded.domain} and its observed hostnames blocked. Observations are transient
+                      and are not saved to the scan.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={replayLoading}
+                    onClick={() => startReplay(loaded.domain)}
+                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Run isolated replay
+                  </button>
+                </div>
+
+                {replayLoading && (
+                  <p role="status" className="mt-3 text-sm text-slate-600">
+                    Running isolated replay with {replayDomain ?? loaded.domain} blocked…
+                  </p>
+                )}
+
+                {replayError !== null && (
+                  <div className="mt-3 space-y-2">
+                    <ErrorNotice error={replayError} />
+                    <button
+                      type="button"
+                      disabled={replayLoading || replayDomain === null}
+                      onClick={() => {
+                        if (replayDomain !== null) {
+                          startReplay(replayDomain);
+                        }
+                      }}
+                      className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Retry isolated replay
+                    </button>
+                  </div>
+                )}
+
+                {replay !== null && <ReplayResults replay={replay} />}
+              </div>
             </>
           )}
         </div>

@@ -30,6 +30,8 @@ const ERROR_TITLES: Record<string, string> = {
   PAGE_NOT_FOUND: 'Page not found',
   BASE_SCAN_REQUIRED: 'Baseline scan required',
   SCAN_ACTIVE: 'Scan is still active',
+  REPLAY_ALREADY_RUNNING: 'Replay already running',
+  REPLAY_FAILED: 'Replay failed',
 };
 
 export function errorTitle(code: string): string {

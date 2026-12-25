@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ScanBlastRadiusResponse } from '../types/api';
+import type {
+  ScanBlastRadiusReplayResponse,
+  ScanBlastRadiusResponse,
+} from '../types/api';
 import { BlastRadiusPanel } from './BlastRadiusPanel';
 
 function makeBlastRadius(
@@ -63,6 +66,90 @@ function makeBlastRadius(
       },
     ],
     limitations: 'Captured-graph estimate derived only from stored observations.',
+    ...overrides,
+  };
+}
+
+function makeReplay(
+  overrides: Partial<ScanBlastRadiusReplayResponse> = {},
+): ScanBlastRadiusReplayResponse {
+  return {
+    scan_id: 'scan-1',
+    status: 'completed',
+    domain: 'localhost',
+    hostnames: ['localhost'],
+    is_first_party: false,
+    basis: 'isolated_replay',
+    summary: {
+      baseline_pages: 1,
+      replayed_pages: 1,
+      skipped_pages: 0,
+      navigation_errors: 0,
+      missing_resources: 1,
+      new_errors: 1,
+      dom_marker_changes: 1,
+      replay_requests: 3,
+      replay_blocked_requests: 1,
+      replay_failed_requests: 0,
+    },
+    pages: [
+      {
+        stable_key: 'page:http://127.0.0.1:8001/',
+        url: 'http://127.0.0.1:8001/',
+        baseline_status: 'visited',
+        baseline_title: 'Fixture Home',
+        replay_outcome: 'visited',
+        replay_status_code: 200,
+        replay_title: 'Fixture Home',
+        navigation_error: null,
+        baseline_markers: { 'global:React': 'present' },
+        replay_markers: {},
+        markers_compared: true,
+        baseline_resource_count: 1,
+        replay_request_count: 3,
+      },
+    ],
+    errors: [
+      {
+        page_stable_key: 'page:http://127.0.0.1:8001/',
+        page_url: 'http://127.0.0.1:8001/',
+        source: 'request',
+        kind: 'blocked',
+        url: 'http://localhost:8001/tracker.js',
+        resource_type: 'script',
+        status_code: null,
+        failure_text: 'DOMAIN_BLOCKED',
+        baseline_had_error: false,
+        new_in_replay: true,
+      },
+    ],
+    missing_resources: [
+      {
+        page_stable_key: 'page:http://127.0.0.1:8001/',
+        page_url: 'http://127.0.0.1:8001/',
+        stable_key: 'resource:http://localhost:8001/tracker.js',
+        url: 'http://localhost:8001/tracker.js',
+        norm_key: 'http://localhost:8001/tracker.js',
+        hostname: 'localhost',
+        resource_types: ['script'],
+        is_blocked_domain: true,
+        baseline_request_count: 1,
+        reason: 'blocked',
+        replay_status_code: null,
+        replay_failure_text: 'DOMAIN_BLOCKED',
+      },
+    ],
+    dom_marker_changes: [
+      {
+        page_stable_key: 'page:http://127.0.0.1:8001/',
+        page_url: 'http://127.0.0.1:8001/',
+        key: 'global:React',
+        baseline: 'present',
+        replay: null,
+      },
+    ],
+    warnings: ['Isolated replay warning'],
+    limitations: 'Controlled isolated replay limitations.',
     ...overrides,
   };
 }
@@ -323,6 +410,201 @@ describe('BlastRadiusPanel', () => {
     await act(async () => {
       pending.resolve(jsonResponse(makeBlastRadius()));
     });
+  });
+
+  it('runs isolated replay only when explicitly requested and renders the comparison', async () => {
+    const fetchMock = stubFetch((url) =>
+      jsonResponse(url.includes('/blast-radius/replay') ? makeReplay() : makeBlastRadius()),
+    );
+    render(
+      <BlastRadiusPanel scanId="scan-1" scanStatus="completed" onSelectEdge={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText('Domain or hostname'), {
+      target: { value: 'localhost' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show blast radius' }));
+    await screen.findByText(/Canonical domain: localhost/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run isolated replay' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      '/api/scans/scan-1/blast-radius/replay?domain=localhost',
+    );
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST');
+
+    await waitFor(() => expect(screen.getByText('Controlled replay')).toBeInTheDocument());
+    const scope = within(region());
+    expect(scope.getByText(/Baseline pages: 1/)).toBeInTheDocument();
+    expect(scope.getByText('Isolated replay warning')).toBeInTheDocument();
+    expect(scope.getByText('Controlled isolated replay limitations.')).toBeInTheDocument();
+    expect(scope.getByText(/Replay: Rendered/)).toBeInTheDocument();
+    expect(scope.getAllByText('http://localhost:8001/tracker.js')).toHaveLength(3);
+    expect(
+      scope.getByText(/localhost · script · Blocked · blocked domain · 1 baseline request/),
+    ).toBeInTheDocument();
+    expect(
+      scope.getByText(/Request · Blocked · script · DOMAIN_BLOCKED · new in replay/),
+    ).toBeInTheDocument();
+    expect(scope.getByText('global:React: present → absent')).toBeInTheDocument();
+  });
+
+  it('shows replay errors below the estimate with retry and plain-text messages', async () => {
+    let replayAttempts = 0;
+    const fetchMock = stubFetch((url) => {
+      if (!url.includes('/blast-radius/replay')) {
+        return jsonResponse(makeBlastRadius());
+      }
+      replayAttempts += 1;
+      if (replayAttempts === 1) {
+        return jsonResponse(
+          {
+            error: {
+              code: 'REPLAY_FAILED',
+              message: 'Replay "<img src=x onerror=alert(1)>" failed.',
+            },
+          },
+          500,
+        );
+      }
+      return jsonResponse(makeReplay());
+    });
+    render(
+      <BlastRadiusPanel scanId="scan-1" scanStatus="completed" onSelectEdge={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText('Domain or hostname'), {
+      target: { value: 'localhost' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show blast radius' }));
+    await screen.findByText(/Canonical domain: localhost/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run isolated replay' }));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('Replay failed')).toBeInTheDocument();
+    expect(
+      within(alert).getByText('Replay "<img src=x onerror=alert(1)>" failed.'),
+    ).toBeInTheDocument();
+    expect(alert.querySelector('img')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry isolated replay' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByText('Controlled replay')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      '/api/scans/scan-1/blast-radius/replay?domain=localhost',
+    );
+  });
+
+  it('aborts an in-flight replay when the panel unmounts', async () => {
+    const pendingReplay = deferred<Response>();
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/blast-radius/replay')) {
+        return pendingReplay.promise;
+      }
+      return Promise.resolve(jsonResponse(makeBlastRadius()));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { unmount } = render(
+      <BlastRadiusPanel scanId="scan-1" scanStatus="completed" onSelectEdge={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText('Domain or hostname'), {
+      target: { value: 'localhost' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show blast radius' }));
+    await screen.findByText(/Canonical domain: localhost/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run isolated replay' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const signal = fetchMock.mock.calls[1]?.[1]?.signal;
+    expect(signal).not.toBeUndefined();
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      pendingReplay.resolve(jsonResponse(makeReplay()));
+    });
+  });
+
+  it('clears replay results when the domain changes and never auto-runs replay', async () => {
+    const fetchMock = stubFetch((url) =>
+      jsonResponse(url.includes('/blast-radius/replay') ? makeReplay() : makeBlastRadius()),
+    );
+    render(
+      <BlastRadiusPanel scanId="scan-1" scanStatus="completed" onSelectEdge={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText('Domain or hostname'), {
+      target: { value: 'localhost' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show blast radius' }));
+    await screen.findByText(/Canonical domain: localhost/);
+    fireEvent.click(screen.getByRole('button', { name: 'Run isolated replay' }));
+    await screen.findByText('Controlled replay');
+
+    fireEvent.change(screen.getByLabelText('Domain or hostname'), {
+      target: { value: 'cdn.localhost' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show blast radius' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      '/api/scans/scan-1/blast-radius?domain=cdn.localhost',
+    );
+    expect(screen.queryByText('Controlled replay')).not.toBeInTheDocument();
+  });
+
+  it('renders untrusted replay values as plain text with no HTML or title attributes', async () => {
+    const replayPayload = makeReplay({
+      domain: '<b>localhost</b>',
+      warnings: ['<script>alert("warning")</script>'],
+      limitations: '<img src=x onerror=alert(1)>',
+      pages: [
+        {
+          ...makeReplay().pages[0],
+          url: 'http://127.0.0.1:8001/<svg onload=alert(1)>',
+          replay_title: '<a href="javascript:alert(1)">Title</a>',
+          navigation_error: '<iframe srcdoc="x">',
+        },
+      ],
+      missing_resources: [
+        {
+          ...makeReplay().missing_resources[0],
+          url: 'http://localhost:8001/<img src=x onerror=alert(1)>',
+          hostname: '<b>host</b>',
+        },
+      ],
+      errors: [
+        {
+          ...makeReplay().errors[0],
+          url: 'http://localhost:8001/<script>alert(1)</script>',
+          failure_text: '<img src=x>',
+        },
+      ],
+      dom_marker_changes: [
+        {
+          ...makeReplay().dom_marker_changes[0],
+          key: '<b>marker</b>',
+          baseline: '<i>present</i>',
+        },
+      ],
+    });
+    stubFetch((url) =>
+      jsonResponse(url.includes('/blast-radius/replay') ? replayPayload : makeBlastRadius()),
+    );
+    const { container } = render(
+      <BlastRadiusPanel scanId="scan-1" scanStatus="completed" onSelectEdge={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText('Domain or hostname'), {
+      target: { value: 'localhost' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show blast radius' }));
+    await screen.findByText(/Canonical domain: localhost/);
+    fireEvent.click(screen.getByRole('button', { name: 'Run isolated replay' }));
+    await screen.findByText('Controlled replay');
+
+    expect(screen.getByText('http://127.0.0.1:8001/<svg onload=alert(1)>')).toBeInTheDocument();
+    expect(screen.getByText('<script>alert("warning")</script>')).toBeInTheDocument();
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect(container.querySelector('a, img, script, svg, iframe, b, i')).toBeNull();
+    expect(region().querySelector('[title]')).toBeNull();
   });
 
   it('shows empty connected sections when an observed domain has no graph connections', async () => {

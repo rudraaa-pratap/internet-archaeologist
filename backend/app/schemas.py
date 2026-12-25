@@ -616,3 +616,84 @@ class ScanBlastRadiusResponse(BaseModel):
     pages: list[BlastRadiusPageOut]
     resources: list[BlastRadiusResourceOut]
     limitations: str
+
+
+class BlastRadiusReplayPageOut(BaseModel):
+    stable_key: str
+    url: str
+    baseline_status: str
+    baseline_title: str | None
+    replay_outcome: str
+    replay_status_code: int | None
+    replay_title: str | None
+    navigation_error: str | None
+    baseline_markers: dict[str, str]
+    replay_markers: dict[str, str]
+    markers_compared: bool
+    baseline_resource_count: int
+    replay_request_count: int
+
+
+class BlastRadiusReplayErrorOut(BaseModel):
+    page_stable_key: str
+    page_url: str
+    source: str
+    kind: str
+    url: str
+    resource_type: str | None
+    status_code: int | None
+    failure_text: str | None
+    baseline_had_error: bool
+    new_in_replay: bool
+
+
+class BlastRadiusReplayMissingResourceOut(BaseModel):
+    page_stable_key: str
+    page_url: str
+    stable_key: str
+    url: str
+    norm_key: str
+    hostname: str
+    resource_types: list[str]
+    is_blocked_domain: bool
+    baseline_request_count: int
+    reason: str
+    replay_status_code: int | None
+    replay_failure_text: str | None
+
+
+class BlastRadiusReplayMarkerChangeOut(BaseModel):
+    page_stable_key: str
+    page_url: str
+    key: str
+    baseline: str | None
+    replay: str | None
+
+
+class BlastRadiusReplaySummaryOut(BaseModel):
+    baseline_pages: int
+    replayed_pages: int
+    skipped_pages: int
+    navigation_errors: int
+    missing_resources: int
+    new_errors: int
+    dom_marker_changes: int
+    replay_requests: int
+    replay_blocked_requests: int
+    replay_failed_requests: int
+
+
+class ScanBlastRadiusReplayResponse(BaseModel):
+    scan_id: str
+    status: str
+    domain: str
+    hostnames: list[str]
+    is_first_party: bool
+    basis: str
+    summary: BlastRadiusReplaySummaryOut
+    pages: list[BlastRadiusReplayPageOut]
+    errors: list[BlastRadiusReplayErrorOut]
+    missing_resources: list[BlastRadiusReplayMissingResourceOut]
+    dom_marker_changes: list[BlastRadiusReplayMarkerChangeOut]
+    warnings: list[str]
+    limitations: str

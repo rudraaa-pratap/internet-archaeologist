@@ -165,22 +165,44 @@ class _CapturedRequest:
         }
 
 
+@dataclass(frozen=True)
+class CapturedRequestRecord:
+    """Immutable in-memory request observation (used by isolated replay, no persistence)."""
+
+    url: str
+    method: str
+    resource_type: str
+    status_code: int | None
+    failed: bool
+    failure_text: str | None
+    blocked: bool
+
+
 class PageRequestCollector:
-    """Collects network requests for a single Playwright Page visit and flushes to SQLite."""
+    """Collects network requests for a single Playwright Page visit and flushes to SQLite.
+
+    Set ``persist=False`` for transient observation collection (isolated replay):
+    records are still captured with the same event/proxy-correlation semantics but
+    are never written to SQLite.
+    """
 
     def __init__(
         self,
         *,
-        db: Session,
-        scan_id: str,
-        page_id: int,
+        db: Session | None = None,
+        scan_id: str = "",
+        page_id: int | None = None,
+        persist: bool = True,
         proxy: EgressProxy | None = None,
         max_requests_per_page: int = MAX_REQUESTS_PER_PAGE,
         batch_size: int = DEFAULT_REQUEST_BATCH_SIZE,
     ) -> None:
+        if persist and (db is None or page_id is None):
+            raise ValueError("PageRequestCollector persistence requires db and page_id.")
+        self._persist = persist
         self._db = db
         self.scan_id = scan_id
-        self.page_id = page_id
+        self.page_id = page_id if page_id is not None else 0
         self._proxy = proxy
         self._max_requests = max(1, int(max_requests_per_page))
         self._batch_size = max(1, int(batch_size))
@@ -215,6 +237,21 @@ class PageRequestCollector:
     @property
     def pending_settled_count(self) -> int:
         return sum(1 for rec in self._ordered_records if rec.is_ready_for_mid_batch())
+
+    def snapshot_records(self) -> tuple[CapturedRequestRecord, ...]:
+        """Return captured observations in request-event order (no persistence required)."""
+        return tuple(
+            CapturedRequestRecord(
+                url=rec.url,
+                method=rec.method,
+                resource_type=rec.resource_type,
+                status_code=rec.status_code,
+                failed=rec.failed,
+                failure_text=rec.failure_text,
+                blocked=rec.blocked,
+            )
+            for rec in self._ordered_records
+        )
 
     def attach(self, page: Page) -> None:
         """Attach synchronous Playwright listeners to a single fresh Page."""
@@ -576,6 +613,11 @@ class PageRequestCollector:
     def _bulk_insert_records(self, records: list[_CapturedRequest]) -> None:
         """Bulk-insert records in topological waves (parents before children) inside one tx."""
         if not records:
+            return
+        if not self._persist:
+            for rec in records:
+                rec.flushed = True
+                rec.req_ref = None
             return
 
         pending = list(records)

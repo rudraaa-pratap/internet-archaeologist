@@ -4,13 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.analysis.blast_radius import BlastRadiusResult, build_blast_radius
+from app.analysis.blast_radius_replay import (
+    BlastRadiusReplayResult,
+    build_blast_radius_replay,
+)
 from app.analysis.comparison import (
     DomainAttributes,
     PageAttributes,
@@ -34,6 +39,8 @@ from app.analysis.performance import (
     build_performance_report,
 )
 from app.api.scans import ApiError
+from app.scanner.domain_block import normalize_blocked_domains
+from app.scanner.replay import run_isolated_replay
 from app.db import get_db
 from app.models import (
     Domain,
@@ -50,6 +57,11 @@ from app.schemas import (
     AttributeChangeOut,
     BlastRadiusEvidenceOut,
     BlastRadiusPageOut,
+    BlastRadiusReplayErrorOut,
+    BlastRadiusReplayMarkerChangeOut,
+    BlastRadiusReplayMissingResourceOut,
+    BlastRadiusReplayPageOut,
+    BlastRadiusReplaySummaryOut,
     BlastRadiusResourceOut,
     BlastRadiusSummaryOut,
     CategoryDomainEvidenceOut,
@@ -83,6 +95,7 @@ from app.schemas import (
     RetainedDomainOut,
     RetainedPageOut,
     RetainedResourceOut,
+    ScanBlastRadiusReplayResponse,
     ScanBlastRadiusResponse,
     ScanComparisonResponse,
     ScanExportResponse,
@@ -98,6 +111,8 @@ from app.schemas import (
     ThirdPartyCategoryOut,
     UnclassifiedThirdPartyDomainOut,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/scans", tags=["results"])
 
@@ -347,19 +362,25 @@ def list_scan_requests(
     )
 
 
-def _resolve_graph_domain(db: Session, scan_id: str, raw_domain: str | None) -> str:
+def _resolve_graph_domain(
+    db: Session,
+    scan_id: str,
+    raw_domain: str | None,
+    *,
+    required_message: str = "The 'domain' query parameter is required when view=expanded.",
+) -> str:
     if raw_domain is None or not raw_domain.strip():
         raise ApiError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="DOMAIN_REQUIRED",
-            message="The 'domain' query parameter is required when view=expanded.",
+            message=required_message,
         )
     cleaned = _normalize_host(raw_domain)
     if not cleaned:
         raise ApiError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="DOMAIN_REQUIRED",
-            message="The 'domain' query parameter is required when view=expanded.",
+            message=required_message,
         )
 
     host_to_registrable: dict[str, str] = {}
@@ -599,6 +620,189 @@ def get_scan_blast_radius(
         resolved_domain,
     )
     return _blast_radius_response(result)
+
+
+def _blast_radius_replay_response(
+    result: BlastRadiusReplayResult,
+) -> ScanBlastRadiusReplayResponse:
+    return ScanBlastRadiusReplayResponse(
+        scan_id=result.scan_id,
+        status=result.status,
+        domain=result.domain,
+        hostnames=list(result.hostnames),
+        is_first_party=result.is_first_party,
+        basis=result.basis,
+        summary=BlastRadiusReplaySummaryOut(
+            baseline_pages=result.summary.baseline_pages,
+            replayed_pages=result.summary.replayed_pages,
+            skipped_pages=result.summary.skipped_pages,
+            navigation_errors=result.summary.navigation_errors,
+            missing_resources=result.summary.missing_resources,
+            new_errors=result.summary.new_errors,
+            dom_marker_changes=result.summary.dom_marker_changes,
+            replay_requests=result.summary.replay_requests,
+            replay_blocked_requests=result.summary.replay_blocked_requests,
+            replay_failed_requests=result.summary.replay_failed_requests,
+        ),
+        pages=[
+            BlastRadiusReplayPageOut(
+                stable_key=item.stable_key,
+                url=item.url,
+                baseline_status=item.baseline_status,
+                baseline_title=item.baseline_title,
+                replay_outcome=item.replay_outcome,
+                replay_status_code=item.replay_status_code,
+                replay_title=item.replay_title,
+                navigation_error=item.navigation_error,
+                baseline_markers=dict(item.baseline_markers),
+                replay_markers=dict(item.replay_markers),
+                markers_compared=item.markers_compared,
+                baseline_resource_count=item.baseline_resource_count,
+                replay_request_count=item.replay_request_count,
+            )
+            for item in result.pages
+        ],
+        errors=[
+            BlastRadiusReplayErrorOut(
+                page_stable_key=item.page_stable_key,
+                page_url=item.page_url,
+                source=item.source,
+                kind=item.kind,
+                url=item.url,
+                resource_type=item.resource_type,
+                status_code=item.status_code,
+                failure_text=item.failure_text,
+                baseline_had_error=item.baseline_had_error,
+                new_in_replay=item.new_in_replay,
+            )
+            for item in result.errors
+        ],
+        missing_resources=[
+            BlastRadiusReplayMissingResourceOut(
+                page_stable_key=item.page_stable_key,
+                page_url=item.page_url,
+                stable_key=item.stable_key,
+                url=item.url,
+                norm_key=item.norm_key,
+                hostname=item.hostname,
+                resource_types=list(item.resource_types),
+                is_blocked_domain=item.is_blocked_domain,
+                baseline_request_count=item.baseline_request_count,
+                reason=item.reason,
+                replay_status_code=item.replay_status_code,
+                replay_failure_text=item.replay_failure_text,
+            )
+            for item in result.missing_resources
+        ],
+        dom_marker_changes=[
+            BlastRadiusReplayMarkerChangeOut(
+                page_stable_key=item.page_stable_key,
+                page_url=item.page_url,
+                key=item.key,
+                baseline=item.baseline,
+                replay=item.replay,
+            )
+            for item in result.dom_marker_changes
+        ],
+        warnings=list(result.warnings),
+        limitations=result.limitations,
+    )
+
+
+@router.post(
+    "/{scan_id}/blast-radius/replay",
+    response_model=ScanBlastRadiusReplayResponse,
+)
+async def replay_scan_blast_radius(
+    scan_id: str,
+    request: Request,
+    domain: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> ScanBlastRadiusReplayResponse:
+    """Run one transient isolated replay with the selected domain blocked."""
+    scan = _get_scan_or_404(db, scan_id)
+    resolved_domain = _resolve_graph_domain(
+        db,
+        scan_id,
+        domain,
+        required_message="The 'domain' query parameter is required for isolated replay.",
+    )
+    if scan.status not in TERMINAL_SCAN_STATUSES:
+        raise ApiError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="SCAN_ACTIVE",
+            message="Isolated replay requires a finished baseline scan.",
+        )
+
+    snapshot = _load_scan_snapshot(db, scan)
+    nodes = db.scalars(
+        select(Node).where(Node.scan_id == scan_id).order_by(Node.id.asc())
+    ).all()
+    edges = db.scalars(
+        select(Edge).where(Edge.scan_id == scan_id).order_by(Edge.id.asc())
+    ).all()
+    estimate = build_blast_radius(
+        snapshot.scan,
+        snapshot.pages,
+        snapshot.requests,
+        nodes,
+        edges,
+        snapshot.domains,
+        resolved_domain,
+    )
+    blocked_domains = normalize_blocked_domains(
+        (resolved_domain, *estimate.hostnames)
+    )
+
+    coordinator = request.app.state.scan_coordinator
+    with coordinator.lock:
+        active_db_scan = db.scalar(
+            select(Scan.id).where(Scan.status.in_(("queued", "running"))).limit(1)
+        )
+        if coordinator.active_scan_id is not None or active_db_scan is not None:
+            raise ApiError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="SCAN_ACTIVE",
+                message="An isolated replay cannot run while another scan is active.",
+            )
+        if not coordinator.try_begin_replay():
+            raise ApiError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="REPLAY_ALREADY_RUNNING",
+                message="Another isolated replay is already running.",
+            )
+
+    try:
+        resolver = getattr(request.app.state, "host_resolver", None)
+        run_result = await run_isolated_replay(
+            snapshot.scan,
+            snapshot.pages,
+            blocked_domains=blocked_domains,
+            resolver=resolver,
+        )
+    except Exception:
+        logger.exception("Isolated blast-radius replay failed for scan=%s", scan_id)
+        raise ApiError(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            code="REPLAY_FAILED",
+            message="The isolated replay could not be completed.",
+        )
+    finally:
+        coordinator.end_replay()
+
+    result = build_blast_radius_replay(
+        scan_id=snapshot.scan.id,
+        scan_status=snapshot.scan.status,
+        baseline_pages=snapshot.pages,
+        baseline_requests=snapshot.requests,
+        replay_pages=run_result.observations,
+        target_domain=resolved_domain,
+        hostnames=estimate.hostnames,
+        is_first_party=estimate.is_first_party,
+        blocked_domains=blocked_domains,
+        warnings=run_result.warnings,
+    )
+    return _blast_radius_replay_response(result)
 
 
 def _ensure_utc(dt: datetime) -> datetime:

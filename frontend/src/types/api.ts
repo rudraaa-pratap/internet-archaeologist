@@ -630,3 +630,90 @@ export interface ScanBlastRadiusResponse {
   resources: BlastRadiusResource[];
   limitations: string;
 }
+
+/** Mirror of backend BlastRadiusReplayPageOut. */
+export interface BlastRadiusReplayPage {
+  stable_key: string;
+  url: string;
+  baseline_status: string;
+  baseline_title: string | null;
+  replay_outcome: string;
+  replay_status_code: number | null;
+  replay_title: string | null;
+  navigation_error: string | null;
+  baseline_markers: Record<string, string>;
+  replay_markers: Record<string, string>;
+  markers_compared: boolean;
+  baseline_resource_count: number;
+  replay_request_count: number;
+}
+
+/** Mirror of backend BlastRadiusReplayErrorOut. */
+export interface BlastRadiusReplayError {
+  page_stable_key: string;
+  page_url: string;
+  source: string;
+  kind: string;
+  url: string;
+  resource_type: string | null;
+  status_code: number | null;
+  failure_text: string | null;
+  baseline_had_error: boolean;
+  new_in_replay: boolean;
+}
+
+/** Mirror of backend BlastRadiusReplayMissingResourceOut. */
+export interface BlastRadiusReplayMissingResource {
+  page_stable_key: string;
+  page_url: string;
+  stable_key: string;
+  url: string;
+  norm_key: string;
+  hostname: string;
+  resource_types: string[];
+  is_blocked_domain: boolean;
+  baseline_request_count: number;
+  reason: string;
+  replay_status_code: number | null;
+  replay_failure_text: string | null;
+}
+
+/** Mirror of backend BlastRadiusReplayMarkerChangeOut. */
+export interface BlastRadiusReplayMarkerChange {
+  page_stable_key: string;
+  page_url: string;
+  key: string;
+  baseline: string | null;
+  replay: string | null;
+}
+
+/** Mirror of backend BlastRadiusReplaySummaryOut. */
+export interface BlastRadiusReplaySummary {
+  baseline_pages: number;
+  replayed_pages: number;
+  skipped_pages: number;
+  navigation_errors: number;
+  missing_resources: number;
+  new_errors: number;
+  dom_marker_changes: number;
+  replay_requests: number;
+  replay_blocked_requests: number;
+  replay_failed_requests: number;
+}
+
+/** Mirror of backend ScanBlastRadiusReplayResponse (`POST /api/scans/{scan_id}/blast-radius/replay`). */
+export interface ScanBlastRadiusReplayResponse {
+  scan_id: string;
+  status: ScanStatus;
+  domain: string;
+  hostnames: string[];
+  is_first_party: boolean;
+  basis: string;
+  summary: BlastRadiusReplaySummary;
+  pages: BlastRadiusReplayPage[];
+  errors: BlastRadiusReplayError[];
+  missing_resources: BlastRadiusReplayMissingResource[];
+  dom_marker_changes: BlastRadiusReplayMarkerChange[];
+  warnings: string[];
+  limitations: string;
+}

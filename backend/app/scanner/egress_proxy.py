@@ -20,6 +20,10 @@ from app.config import (
     is_dev_allow_localhost,
 )
 from app.scanner import url_policy
+from app.scanner.domain_block import (
+    host_matches_blocked_domains,
+    normalize_blocked_domains,
+)
 
 DEFAULT_MAX_HEADER_BYTES = 65_536
 DEFAULT_CONNECT_TIMEOUT_S = 10.0
@@ -65,6 +69,7 @@ class BlockReason(str, Enum):
     INVALID_TARGET = "INVALID_TARGET"
     CREDENTIALS_NOT_ALLOWED = "CREDENTIALS_NOT_ALLOWED"
     PORT_NOT_ALLOWED = "PORT_NOT_ALLOWED"
+    DOMAIN_BLOCKED = "DOMAIN_BLOCKED"
     DNS_RESOLUTION_FAILED = "DNS_RESOLUTION_FAILED"
     NON_GLOBAL_IP = "NON_GLOBAL_IP"
     NON_LOOPBACK_FIXTURE_IP = "NON_LOOPBACK_FIXTURE_IP"
@@ -430,6 +435,7 @@ class EgressProxy:
         allowed_hosts: tuple[str, ...] = FIXTURE_ALLOWED_HOSTS,
         allowed_port: int | None = None,
         allow_fixture_connect: bool = False,
+        blocked_domains: tuple[str, ...] | list[str] = (),
         resolver: url_policy.HostResolver | None = None,
         max_header_bytes: int = DEFAULT_MAX_HEADER_BYTES,
         connect_timeout_s: float = DEFAULT_CONNECT_TIMEOUT_S,
@@ -447,6 +453,7 @@ class EgressProxy:
         self._allowed_hosts = tuple(h.lower() for h in allowed_hosts)
         self._allowed_port = allowed_port
         self._allow_fixture_connect = allow_fixture_connect
+        self._blocked_domains = normalize_blocked_domains(blocked_domains)
         self._resolver = resolver
 
         self._max_header_bytes = max_header_bytes
@@ -486,6 +493,10 @@ class EgressProxy:
     @property
     def decisions(self) -> tuple[ProxyDecision, ...]:
         return tuple(self._decisions)
+
+    @property
+    def blocked_domains(self) -> tuple[str, ...]:
+        return self._blocked_domains
 
     def clear_decisions(self) -> None:
         self._decisions.clear()
@@ -850,6 +861,18 @@ class EgressProxy:
                     )
                     await _send_error_response(client_writer, 413, BlockReason.PAYLOAD_TOO_LARGE)
                     return
+
+            if host_matches_blocked_domains(parsed_target.host, self._blocked_domains):
+                self._record_decision(
+                    allowed=False,
+                    method=method,
+                    host=parsed_target.host,
+                    port=parsed_target.port,
+                    resolved_ip=None,
+                    reason=BlockReason.DOMAIN_BLOCKED.value,
+                )
+                await _send_error_response(client_writer, 403, BlockReason.DOMAIN_BLOCKED)
+                return
 
             if not self._is_port_allowed(
                 method=method,
