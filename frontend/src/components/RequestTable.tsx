@@ -58,8 +58,7 @@ const STATUS_TONE_CLASSES: Record<RequestStatusTone, string> = {
   pending: 'border-slate-200 bg-slate-100 text-slate-700',
 };
 
-const INPUT_CLASS =
-  'mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:bg-slate-100 disabled:text-slate-500';
+const INPUT_CLASS = 'field';
 
 function isRequestPageSize(value: number): value is (typeof REQUEST_PAGE_SIZES)[number] {
   return value === 25 || value === 50 || value === 100;
@@ -280,7 +279,7 @@ export function RequestTable({
             id="requests-page-size"
             value={pageSize}
             onChange={handlePageSizeChange}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+            className="field field-mono mt-0 w-auto py-1 text-xs"
           >
             {REQUEST_PAGE_SIZES.map((size) => (
               <option key={size} value={size}>
@@ -290,7 +289,7 @@ export function RequestTable({
           </select>
         </div>
         <nav aria-label="Request pagination" className="flex flex-wrap items-center gap-3">
-          <p className="text-xs text-slate-600">
+          <p className="font-mono text-[0.68rem] text-slate-600">
             {summary.firstItem}–{summary.lastItem} of {result.total} · Page {summary.page} of{' '}
             {summary.pageCount}
           </p>
@@ -299,7 +298,7 @@ export function RequestTable({
               type="button"
               onClick={() => setOffset(Math.max(0, result.offset - result.limit))}
               disabled={!summary.hasPrevious}
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+              className="btn btn-secondary btn-xs"
             >
               Previous page
             </button>
@@ -307,7 +306,7 @@ export function RequestTable({
               type="button"
               onClick={() => setOffset(result.offset + result.limit)}
               disabled={!summary.hasNext}
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+              className="btn btn-secondary btn-xs"
             >
               Next page
             </button>
@@ -319,24 +318,26 @@ export function RequestTable({
 
   return (
     <section
+      id="requests"
       aria-labelledby="requests-heading"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="panel"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id="requests-heading" className="text-lg font-semibold text-slate-900">
+          <p className="eyebrow">09 · Observed traffic</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h2 id="requests-heading" className="panel-title">
               Requests
             </h2>
             <InterpretationBadge interpretation="observed" />
           </div>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="panel-subtitle">
             Browser-observed requests captured during the scan. Sensitive query values are
             redacted.
           </p>
         </div>
         {currentResponse !== null && (
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+          <span className="chip">
             {currentResponse.total}{' '}
             {currentResponse.total === 1 ? 'request' : 'requests'}
           </span>
@@ -344,11 +345,11 @@ export function RequestTable({
       </div>
 
       {scanId === null && (
-        <p className="mt-4 text-sm text-slate-600">Run a scan to see its requests here.</p>
+        <p className="note-box mt-4">Run a scan to see its requests here.</p>
       )}
 
       {scanId !== null && !terminal && (
-        <p role="status" className="mt-4 text-sm text-slate-600">
+        <p role="status" className="note-box mt-4">
           Requests appear when the scan finishes. Waiting for the scan to stop…
         </p>
       )}
@@ -363,7 +364,7 @@ export function RequestTable({
           >
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label htmlFor="requests-domain" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="requests-domain" className="eyebrow">
                   Domain
                 </label>
                 <input
@@ -378,10 +379,7 @@ export function RequestTable({
               </div>
 
               <div>
-                <label
-                  htmlFor="requests-resource-type"
-                  className="block text-xs font-medium text-slate-700"
-                >
+                <label htmlFor="requests-resource-type" className="eyebrow">
                   Resource type
                 </label>
                 <select
@@ -400,10 +398,7 @@ export function RequestTable({
               </div>
 
               <div>
-                <label
-                  htmlFor="requests-status-code"
-                  className="block text-xs font-medium text-slate-700"
-                >
+                <label htmlFor="requests-status-code" className="eyebrow">
                   Status code
                 </label>
                 <input
@@ -420,7 +415,7 @@ export function RequestTable({
               </div>
 
               <div>
-                <label htmlFor="requests-page" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="requests-page" className="eyebrow">
                   Page
                 </label>
                 <select
@@ -456,24 +451,17 @@ export function RequestTable({
             </div>
 
             {filterError !== null && (
-              <p role="alert" className="text-sm text-red-700">
+              <p role="alert" className="text-sm font-medium text-red-700">
                 {filterError}
               </p>
             )}
 
             <div className="flex flex-wrap gap-2">
-              <button
-                type="submit"
-                className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
-              >
+              <button type="submit" className="btn btn-primary btn-sm">
                 Apply filters
               </button>
               {showClear && (
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
-                >
+                <button type="button" onClick={handleClear} className="btn btn-secondary btn-sm">
                   Clear filters
                 </button>
               )}
@@ -492,7 +480,7 @@ export function RequestTable({
               <button
                 type="button"
                 onClick={() => setRetryToken((value) => value + 1)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry requests
               </button>
@@ -502,30 +490,30 @@ export function RequestTable({
           {currentResponse !== null && !showLoading && error === null && (
             <>
               {currentResponse.items.length === 0 ? (
-                <p className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                <p className="note-box">
                   {appliedActive
                     ? 'No requests match the current filters. Clear filters to see all requests.'
                     : 'No requests were captured for this scan.'}
                 </p>
               ) : (
                 <>
-                  <div className="overflow-x-auto rounded-md border border-slate-200">
+                  <div className="data-shell">
                     <table
                       aria-label="Observed requests"
-                      className="min-w-full divide-y divide-slate-200 text-left text-xs"
+                      className="data-table"
                     >
-                      <thead className="bg-slate-50 text-slate-600">
+                      <thead className="text-slate-600">
                         <tr>
-                          <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">
+                          <th scope="col" className="px-3 py-2 font-semibold">
                             ID
                           </th>
-                          <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">
+                          <th scope="col" className="px-3 py-2 font-semibold">
                             Status
                           </th>
-                          <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">
+                          <th scope="col" className="px-3 py-2 font-semibold">
                             Method
                           </th>
-                          <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">
+                          <th scope="col" className="px-3 py-2 font-semibold">
                             Type
                           </th>
                           <th scope="col" className="px-3 py-2 font-semibold">
@@ -534,18 +522,18 @@ export function RequestTable({
                           <th scope="col" className="px-3 py-2 font-semibold">
                             Page
                           </th>
-                          <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">
+                          <th scope="col" className="px-3 py-2 font-semibold">
                             Started
                           </th>
-                          <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">
+                          <th scope="col" className="px-3 py-2 font-semibold">
                             Duration
                           </th>
-                          <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">
+                          <th scope="col" className="px-3 py-2 font-semibold">
                             Size
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200 bg-white">
+                      <tbody className="bg-white">
                         {currentResponse.items.map((request) => {
                           const pageTitle = requestPageTitle(request);
                           const isSelected = selectedRequestId === request.id;
@@ -573,13 +561,13 @@ export function RequestTable({
                               }
                               className={`align-top ${
                                 isSelected
-                                  ? 'bg-slate-100'
+                                  ? 'bg-slate-100 shadow-[inset_3px_0_0_#d97706]'
                                   : selectable
                                     ? 'cursor-pointer hover:bg-slate-50'
                                     : ''
                               }`}
                             >
-                              <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-700">
+                              <td className="whitespace-nowrap px-3 py-2 font-mono text-[0.72rem] font-medium text-slate-700">
                                 {selectable ? (
                                   <button
                                     type="button"
@@ -588,7 +576,7 @@ export function RequestTable({
                                       onSelectRequest(request.id);
                                     }}
                                     aria-label={`Open evidence for request #${request.id}`}
-                                    className="rounded text-slate-800 underline decoration-slate-400 underline-offset-2 hover:text-slate-950 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                                    className="rounded text-amber-900 underline decoration-amber-400 underline-offset-2 hover:text-slate-950 focus:outline-none focus:ring-1 focus:ring-amber-600"
                                   >
                                     #{request.id}
                                   </button>
@@ -597,13 +585,13 @@ export function RequestTable({
                                 )}
                               </td>
                               {renderStatusCell(request)}
-                              <td className="whitespace-nowrap px-3 py-2 text-slate-700">
+                              <td className="whitespace-nowrap px-3 py-2 font-mono text-[0.72rem] text-slate-700">
                                 {request.method}
                               </td>
                               <td className="whitespace-nowrap px-3 py-2 text-slate-700">
                                 {request.resource_type}
                               </td>
-                              <td className="min-w-[220px] break-all px-3 py-2 text-slate-800">
+                              <td className="min-w-[220px] break-all px-3 py-2 font-mono text-[0.72rem] text-slate-800">
                                 {request.url}
                               </td>
                               <td className="min-w-[190px] px-3 py-2">

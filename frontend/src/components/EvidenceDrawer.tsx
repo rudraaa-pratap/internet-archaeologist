@@ -71,8 +71,8 @@ function DetailItem({
 }) {
   return (
     <div className={wide ? 'sm:col-span-2' : undefined}>
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="break-words text-sm text-slate-800">{children}</dd>
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-0.5 break-words text-sm text-slate-800">{children}</dd>
     </div>
   );
 }
@@ -113,7 +113,7 @@ function ReferencingEdgeList({
             type="button"
             onClick={() => onSelectEdge(edge.id)}
             aria-label={`View evidence for edge ${edge.id}`}
-            className="mt-2 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+            className="btn btn-secondary btn-xs mt-2"
           >
             View edge evidence
           </button>
@@ -152,7 +152,7 @@ function RequestSummary({
       <button
         type="button"
         onClick={() => onSelectRequest(request.id)}
-        className="mt-3 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+        className="btn btn-secondary btn-xs mt-3"
       >
         View request evidence
       </button>
@@ -356,7 +356,7 @@ function EvidenceRequestLink({
         type="button"
         onClick={() => onSelectRequest(requestId)}
         aria-label={`View evidence for request ${requestId}`}
-        className="mt-1.5 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+        className="btn btn-secondary btn-xs mt-1.5"
       >
         View request evidence
       </button>
@@ -692,37 +692,38 @@ export function EvidenceDrawer({
   const showLoading = loading || (exportData === null && error === null);
 
   return (
-    <div className="fixed inset-0 z-50">
+      <div className="fixed inset-0 z-50">
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="absolute inset-0 bg-slate-900/30"
+        className="absolute inset-0 bg-[#14100c]/55 backdrop-blur-[2px]"
       />
       <aside
         role="dialog"
         aria-modal="true"
         aria-labelledby="evidence-drawer-heading"
-        className="absolute inset-y-0 right-0 flex w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-xl"
+        className="absolute inset-y-0 right-0 flex w-full max-w-xl flex-col border-l border-[#3a2f23] bg-[#fbf7ef] shadow-2xl"
       >
-        <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+        <header className="relative flex items-start justify-between gap-3 border-b border-[#3a2f23] bg-[#1f1a15] px-5 py-4 text-[#f7f1e4]">
           <div>
-            <h2 id="evidence-drawer-heading" className="text-lg font-semibold text-slate-900">
+            <p className="header-eyebrow">Evidence drawer</p>
+            <h2 id="evidence-drawer-heading" className="mt-1 font-serif text-xl font-semibold text-[#fbf6ea]">
               Evidence
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">{selectionSummary(selection)}</p>
+            <p className="mt-0.5 font-mono text-[0.68rem] text-[#cbbda6]">{selectionSummary(selection)}</p>
           </div>
           <button
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close evidence drawer"
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+            className="rounded-md border border-[#5b4b3a] bg-transparent px-2.5 py-1 text-xs font-medium text-[#f0e6d4] hover:bg-[#3a2f23] focus:outline-none focus:ring-1 focus:ring-amber-400"
           >
             Close
           </button>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
           {showLoading && (
             <p role="status" className="text-sm text-slate-600">
               Loading evidence…
@@ -735,7 +736,7 @@ export function EvidenceDrawer({
               <button
                 type="button"
                 onClick={() => setRetryToken((value) => value + 1)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry evidence
               </button>

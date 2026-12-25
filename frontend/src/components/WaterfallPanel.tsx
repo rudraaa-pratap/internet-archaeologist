@@ -112,12 +112,12 @@ export function WaterfallPanel({
         data-request-id={request.id}
         className={`align-top ${isSelected ? 'bg-slate-100' : 'hover:bg-slate-50'}`}
       >
-        <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-700">
+        <td className="whitespace-nowrap px-3 py-2 font-mono text-[0.72rem] font-medium text-slate-700">
           <button
             type="button"
             onClick={() => onSelectRequest(request.id)}
             aria-label={`Open evidence for request #${request.id}`}
-            className="rounded text-slate-800 underline decoration-slate-400 underline-offset-2 hover:text-slate-950 focus:outline-none focus:ring-1 focus:ring-slate-500"
+            className="rounded text-amber-900 underline decoration-amber-400 underline-offset-2 hover:text-slate-950 focus:outline-none focus:ring-1 focus:ring-amber-600"
           >
             #{request.id}
           </button>
@@ -167,25 +167,27 @@ export function WaterfallPanel({
 
   return (
     <section
+      id="waterfall"
       aria-labelledby="waterfall-heading"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="panel"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id="waterfall-heading" className="text-lg font-semibold text-slate-900">
+          <p className="eyebrow">06 · Page timeline</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h2 id="waterfall-heading" className="panel-title">
               Waterfall
             </h2>
             <InterpretationBadge interpretation="observed" />
           </div>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="panel-subtitle">
             Stored browser-observed requests for one page, ordered by start offset. Bars show
             approximate start and duration only; wait/time-to-first-byte and download phases are not
             available.
           </p>
         </div>
         {loaded !== null && (
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+          <span className="chip">
             {loaded.requests.length} request{loaded.requests.length === 1 ? '' : 's'}
             {loaded.timeline_end_ms !== null
               ? ` · timeline ${formatRequestMs(loaded.timeline_end_ms)}`
@@ -195,19 +197,19 @@ export function WaterfallPanel({
       </div>
 
       {scanId === null && (
-        <p className="mt-4 text-sm text-slate-600">
+        <p className="note-box mt-4">
           Run a scan to inspect a page waterfall here.
         </p>
       )}
 
       {scanId !== null && !terminal && (
-        <p role="status" className="mt-4 text-sm text-slate-600">
+        <p role="status" className="note-box mt-4">
           Waterfall data appears when the scan finishes. Waiting for the scan to stop…
         </p>
       )}
 
       {scanId !== null && terminal && pageId === null && (
-        <p className="mt-4 text-sm text-slate-600">
+        <p className="note-box mt-4">
           Select a page in Performance to inspect its waterfall.
         </p>
       )}
@@ -226,7 +228,7 @@ export function WaterfallPanel({
               <button
                 type="button"
                 onClick={() => setRetryToken((value) => value + 1)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry waterfall
               </button>
@@ -236,10 +238,10 @@ export function WaterfallPanel({
           {loaded !== null && (
             <>
               <div>
-                <h3 className="break-words text-sm font-semibold text-slate-900">
+                <h3 className="break-words text-base font-semibold text-slate-900">
                   {pageDisplayTitle(loaded)}
                 </h3>
-                <p className="mt-0.5 break-all text-xs text-slate-600">
+                <p className="mt-0.5 break-all font-mono text-[0.72rem] text-slate-600">
                   {loaded.page.url} · Page #{loaded.page.id}
                 </p>
                 {loaded.timeline_end_ms !== null && (
@@ -250,14 +252,14 @@ export function WaterfallPanel({
               </div>
 
               {loaded.requests.length === 0 ? (
-                <p className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                <p className="note-box">
                   No requests were recorded for this page.
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-md border border-slate-200">
+                <div className="data-shell">
                   <table
                     aria-label="Page waterfall requests"
-                    className="min-w-full divide-y divide-slate-200 text-left text-xs"
+                    className="data-table"
                   >
                     <thead className="bg-slate-50 text-slate-600">
                       <tr>
@@ -287,7 +289,7 @@ export function WaterfallPanel({
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 bg-white">
+                    <tbody className="bg-white">
                       {loaded.requests.map(renderRequestRow)}
                     </tbody>
                   </table>

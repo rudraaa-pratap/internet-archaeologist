@@ -308,25 +308,27 @@ export function ComparisonPanel({
 
   return (
     <section
+      id="comparison"
       aria-labelledby="comparison-heading"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="panel"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="comparison-heading" className="text-lg font-semibold text-slate-900">
+          <p className="eyebrow">10 · Time Machine</p>
+          <h2 id="comparison-heading" className="panel-title mt-1">
             Time Machine comparison
           </h2>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="panel-subtitle">
             Compare captured pages, domains, and non-document resources against an earlier baseline
             scan. Scope and environment differences are warned, never hidden.
           </p>
         </div>
         {data !== null && (
           <span
-            className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
+            className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] ${
               data.comparable
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-amber-200 bg-amber-50 text-amber-800'
+                ? 'border-emerald-700/25 bg-emerald-50 text-emerald-900'
+                : 'border-amber-700/30 bg-amber-50 text-amber-900'
             }`}
           >
             {data.comparable
@@ -337,13 +339,13 @@ export function ComparisonPanel({
       </div>
 
       {scanId === null && (
-        <p className="mt-4 text-sm text-slate-600">
+        <p className="note-box mt-4">
           Run a scan to compare its observations against a baseline scan.
         </p>
       )}
 
       {scanId !== null && !terminal && (
-        <p role="status" className="mt-4 text-sm text-slate-600">
+        <p role="status" className="note-box mt-4">
           Comparison is available after the active scan finishes. Waiting for the scan to stop…
         </p>
       )}
@@ -353,10 +355,7 @@ export function ComparisonPanel({
           <form onSubmit={handleSubmit} noValidate className="space-y-3">
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-[240px] flex-1">
-                <label
-                  htmlFor="comparison-base-scan-id"
-                  className="block text-xs font-medium text-slate-700"
-                >
+                <label htmlFor="comparison-base-scan-id" className="eyebrow">
                   Baseline scan ID
                 </label>
                 <input
@@ -368,13 +367,13 @@ export function ComparisonPanel({
                     setValidationMessage(null);
                   }}
                   placeholder="Enter a stored scan ID to compare against"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-slate-500 focus:outline-none"
+                  className="field field-mono"
                 />
               </div>
               <button
                 type="submit"
                 disabled={loading}
-                className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+                className="btn btn-primary btn-sm"
               >
                 {loading ? 'Comparing…' : 'Compare scans'}
               </button>
@@ -382,7 +381,7 @@ export function ComparisonPanel({
                 type="button"
                 onClick={() => void handleLoadBaselines()}
                 disabled={historyLoading}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                className="btn btn-secondary btn-sm"
               >
                 {historyLoading ? 'Loading scans…' : 'Load recent scans'}
               </button>
@@ -391,7 +390,7 @@ export function ComparisonPanel({
                   type="button"
                   onClick={handleSwapDirection}
                   disabled={loading}
-                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                  className="btn btn-secondary btn-sm"
                 >
                   Swap direction
                 </button>
@@ -400,10 +399,7 @@ export function ComparisonPanel({
 
             {historyItems !== null && (
               <div>
-                <label
-                  htmlFor="comparison-baseline-select"
-                  className="block text-xs font-medium text-slate-700"
-                >
+                <label htmlFor="comparison-baseline-select" className="eyebrow">
                   Recent stored scans ({historyItems.length})
                 </label>
                 {historyItems.length === 0 ? (
@@ -416,7 +412,7 @@ export function ComparisonPanel({
                       setBaseScanInput(event.target.value);
                       setValidationMessage(null);
                     }}
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
+                    className="field field-mono"
                   >
                     <option value="">Select a baseline scan…</option>
                     {historyItems.map((item) => (
@@ -450,7 +446,7 @@ export function ComparisonPanel({
               <button
                 type="button"
                 onClick={() => void runComparison(activePair.candidateId, activePair.baseId)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry comparison
               </button>
@@ -459,7 +455,7 @@ export function ComparisonPanel({
 
           {data !== null && !loading && (
             <div className="space-y-5">
-              <p className="text-xs text-slate-600">
+              <p className="font-mono text-[0.7rem] text-slate-600">
                 Baseline: {data.base_scan_id} → Candidate: {data.candidate_scan_id}
               </p>
 
@@ -467,7 +463,7 @@ export function ComparisonPanel({
                 <div
                   role="region"
                   aria-label="Comparability warnings"
-                  className="rounded-md border border-amber-200 bg-amber-50 p-4"
+                  className="rounded-lg border border-amber-300/70 border-l-[3px] border-l-amber-600 bg-amber-50/70 p-4"
                 >
                   <h3 className="text-sm font-semibold text-amber-900">
                     Comparability warnings ({data.warnings.length})
@@ -484,27 +480,21 @@ export function ComparisonPanel({
               )}
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                    Pages
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                <div className="stat-tile">
+                  <p className="eyebrow">Pages</p>
+                  <p className="mt-1 font-mono text-sm font-semibold text-slate-900">
                     {sectionCountLabel(data.summary.pages)}
                   </p>
                 </div>
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                    Domains
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                <div className="stat-tile">
+                  <p className="eyebrow">Domains</p>
+                  <p className="mt-1 font-mono text-sm font-semibold text-slate-900">
                     {sectionCountLabel(data.summary.domains)}
                   </p>
                 </div>
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                    Resources
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                <div className="stat-tile">
+                  <p className="eyebrow">Resources</p>
+                  <p className="mt-1 font-mono text-sm font-semibold text-slate-900">
                     {sectionCountLabel(data.summary.resources)}
                   </p>
                 </div>
@@ -525,10 +515,10 @@ export function ComparisonPanel({
                       role="tab"
                       aria-selected={activeTab === tabKey}
                       onClick={() => setActiveTab(tabKey)}
-                      className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                      className={`btn btn-xs ${
                         activeTab === tabKey
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          ? 'btn-primary'
+                          : 'btn-secondary'
                       }`}
                     >
                       {tabLabel}
@@ -540,7 +530,7 @@ export function ComparisonPanel({
                     type="checkbox"
                     checked={showUnchanged}
                     onChange={(event) => setShowUnchanged(event.target.checked)}
-                    className="rounded border-slate-300"
+                    className="rounded border-slate-300 accent-amber-700"
                   />
                   Show unchanged retained items
                 </label>
@@ -618,7 +608,7 @@ export function ComparisonPanel({
                 />
               )}
 
-              <p className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+              <p className="note-box text-xs">
                 {data.limitations}
               </p>
             </div>

@@ -65,19 +65,23 @@ export function ProgressPanel({
 
   return (
     <section
+      id="progress"
       aria-labelledby="progress-heading"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="panel"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="progress-heading" className="text-lg font-semibold text-slate-900">
-          Scan progress
-        </h2>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">03 · Live excavation</p>
+          <h2 id="progress-heading" className="panel-title mt-1">
+            Scan progress
+          </h2>
+        </div>
         {showCancel && (
           <button
             type="button"
             onClick={() => void handleCancel()}
             disabled={cancelState !== 'idle' || scan?.cancel_requested === true}
-            className="rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400"
+            className="btn btn-danger btn-sm"
           >
             {cancelRequested ? 'Cancelling…' : 'Cancel scan'}
           </button>
@@ -85,7 +89,7 @@ export function ProgressPanel({
       </div>
 
       {scanId === null && (
-        <p className="mt-4 text-sm text-slate-600">
+        <p className="note-box mt-4">
           No scan started yet. Enter a URL above to begin.
         </p>
       )}
@@ -93,8 +97,10 @@ export function ProgressPanel({
       {scanId !== null && (
         <div className="mt-4 space-y-4">
           <p className="text-sm text-slate-700">
-            <span className="font-medium">Target:</span>{' '}
-            <span className="break-all">{scan?.start_url ?? startUrl ?? 'Unknown target'}</span>
+            <span className="eyebrow mr-2">Target</span>
+            <span className="break-all font-mono text-[0.78rem]">
+              {scan?.start_url ?? startUrl ?? 'Unknown target'}
+            </span>
           </p>
 
           {streamError !== null && (
@@ -103,7 +109,7 @@ export function ProgressPanel({
               <button
                 type="button"
                 onClick={onRetry}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry
               </button>
@@ -117,52 +123,40 @@ export function ProgressPanel({
           )}
 
           {scan !== null && (
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <div className="rounded-md bg-slate-50 px-3 py-2">
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Status</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">
-                  {statusLabel(scan.status)}
-                </dd>
+            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="stat-tile">
+                <dt>Status</dt>
+                <dd>{statusLabel(scan.status)}</dd>
               </div>
-              <div className="rounded-md bg-slate-50 px-3 py-2">
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Elapsed</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">
-                  {formatElapsed(scan.elapsed_ms)}
-                </dd>
+              <div className="stat-tile">
+                <dt>Elapsed</dt>
+                <dd>{formatElapsed(scan.elapsed_ms)}</dd>
               </div>
-              <div className="rounded-md bg-slate-50 px-3 py-2">
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Pages visited</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">
-                  {scan.counters.pages_visited}
-                </dd>
+              <div className="stat-tile">
+                <dt>Pages visited</dt>
+                <dd>{scan.counters.pages_visited}</dd>
               </div>
-              <div className="rounded-md bg-slate-50 px-3 py-2">
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Requests captured</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">
-                  {scan.counters.requests_captured}
-                </dd>
+              <div className="stat-tile">
+                <dt>Requests captured</dt>
+                <dd>{scan.counters.requests_captured}</dd>
               </div>
-              <div className="rounded-md bg-slate-50 px-3 py-2">
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Domains</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">{scan.counters.domains}</dd>
+              <div className="stat-tile">
+                <dt>Domains</dt>
+                <dd>{scan.counters.domains}</dd>
               </div>
-              <div className="rounded-md bg-slate-50 px-3 py-2">
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Blocked</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">
-                  {scan.counters.blocked_requests}
-                </dd>
+              <div className="stat-tile">
+                <dt>Blocked</dt>
+                <dd>{scan.counters.blocked_requests}</dd>
               </div>
-              <div className="rounded-md bg-slate-50 px-3 py-2">
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Failed</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">
-                  {scan.counters.failed_requests}
-                </dd>
+              <div className="stat-tile">
+                <dt>Failed</dt>
+                <dd>{scan.counters.failed_requests}</dd>
               </div>
             </dl>
           )}
 
           {cancelRequested && (active || cancelState === 'pending') && (
-            <p role="status" className="text-sm text-amber-800">
+            <p role="status" className="text-sm font-medium text-amber-800">
               Cancellation requested. Waiting for the scan to stop.
             </p>
           )}
@@ -172,7 +166,7 @@ export function ProgressPanel({
           {scan?.error != null && (
             <div
               role="alert"
-              className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-900"
+              className="rounded-md border border-red-200 border-l-[3px] border-l-red-700 bg-red-50 px-4 py-3 text-red-900"
             >
               <p className="font-semibold">{scan.status === 'failed' ? 'Scan failed' : 'Scan error'}</p>
               <p className="mt-1 whitespace-pre-wrap break-words text-sm">{scan.error}</p>
@@ -180,18 +174,22 @@ export function ProgressPanel({
           )}
 
           {scan !== null && isTerminalStatus(scan.status) && terminalMessage(scan.status) !== null && (
-            <p className="text-sm font-medium text-slate-700">{terminalMessage(scan.status)}</p>
+            <p className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">
+              <span aria-hidden="true" className="inline-block h-1.5 w-1.5 rounded-full bg-amber-600" />
+              {terminalMessage(scan.status)}
+            </p>
           )}
 
           <div>
-            <h3 className="text-sm font-semibold text-slate-800">Warnings</h3>
+            <h3 className="eyebrow">Warnings</h3>
             {warnings.length === 0 ? (
               <p className="mt-1 text-sm text-slate-600">No warnings.</p>
             ) : (
-              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-700">
+              <ul className="mt-2 space-y-1.5 rounded-md border border-amber-200/80 bg-amber-50/60 px-3 py-2.5 text-sm text-amber-950">
                 {warnings.map((warning, index) => (
-                  <li key={`${index}-${warning}`} className="break-words">
-                    {warning}
+                  <li key={`${index}-${warning}`} className="flex gap-2 break-words">
+                    <span aria-hidden="true" className="mt-[0.45rem] h-1 w-1 shrink-0 rounded-full bg-amber-600" />
+                    <span>{warning}</span>
                   </li>
                 ))}
               </ul>

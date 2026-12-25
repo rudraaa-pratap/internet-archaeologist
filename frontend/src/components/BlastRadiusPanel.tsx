@@ -40,9 +40,9 @@ interface BlastRadiusPanelProps {
 
 function SummaryCard({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-      <p className="text-xs text-slate-500">{label}</p>
-      <p className="mt-0.5 text-lg font-semibold text-slate-900">{value}</p>
+    <div className="stat-tile">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }
@@ -94,8 +94,8 @@ function EvidenceButton({
       aria-pressed={selected}
       aria-label={`Open edge evidence #${edgeId} for ${subject}`}
       onClick={() => onSelectEdge(edgeId)}
-      className={`mt-2 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-slate-500 ${
-        selected ? 'border-slate-900 bg-slate-50 text-slate-900' : 'border-slate-300 bg-white text-slate-800'
+      className={`mt-2 btn btn-xs ${
+        selected ? 'btn-accent' : 'btn-secondary'
       }`}
     >
       Edge evidence #{edgeId}
@@ -115,8 +115,8 @@ function PageCard({
   const subtitle = pageBlastSubtitle(page);
   const edgeId = primaryEvidenceEdgeId(page.evidence);
   return (
-    <li className="rounded-md border border-slate-200 bg-white p-3">
-      <p className="break-all text-sm font-medium text-slate-900">{page.url}</p>
+    <li className="rounded-lg border border-slate-200 bg-white p-3 hover:border-amber-300/70">
+      <p className="break-all font-mono text-[0.78rem] font-medium text-slate-900">{page.url}</p>
       {subtitle.length > 0 && (
         <p className="mt-1 break-words text-xs text-slate-600">{subtitle}</p>
       )}
@@ -145,8 +145,8 @@ function ResourceCard({
 }) {
   const edgeId = primaryEvidenceEdgeId(resource.evidence);
   return (
-    <li className="rounded-md border border-slate-200 bg-white p-3">
-      <p className="break-all text-sm font-medium text-slate-900">{resource.url}</p>
+    <li className="rounded-lg border border-slate-200 bg-white p-3 hover:border-amber-300/70">
+      <p className="break-all font-mono text-[0.78rem] font-medium text-slate-900">{resource.url}</p>
       <p className="mt-1 break-words text-xs text-slate-600">
         {resourceTypesLabel(resource.resource_types)} · {partyLabel(resource.is_first_party)} ·{' '}
         {requestCountLabel(resource.request_count)} · requested by{' '}
@@ -444,38 +444,40 @@ export function BlastRadiusPanel({
 
   return (
     <section
+      id="blast-radius"
       aria-labelledby="blast-radius-heading"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="panel"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id="blast-radius-heading" className="text-lg font-semibold text-slate-900">
+          <p className="eyebrow">08 · Impact estimate</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h2 id="blast-radius-heading" className="panel-title">
               Blast radius
             </h2>
-            <span className="inline-flex shrink-0 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-violet-800">
+            <span className="inline-flex shrink-0 rounded-full border border-violet-700/25 bg-violet-50 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-violet-900">
               Captured-graph estimate
             </span>
           </div>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="panel-subtitle">
             Reverse traversal from a selected domain to the pages and resources connected to it in
             the stored observed graph. The captured-graph view is an estimate; isolated replay is a
             separate controlled run that blocks the domain in a fresh browser session.
           </p>
         </div>
         {loaded !== null && (
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+          <span className="chip">
             {partyLabel(loaded.is_first_party)} · {loaded.domain}
           </span>
         )}
       </div>
 
       {scanId === null && (
-        <p className="mt-4 text-sm text-slate-600">Run a scan to estimate a domain's blast radius.</p>
+        <p className="note-box mt-4">Run a scan to estimate a domain's blast radius.</p>
       )}
 
       {scanId !== null && !terminal && (
-        <p role="status" className="mt-4 text-sm text-slate-600">
+        <p role="status" className="note-box mt-4">
           Blast radius is available after the scan finishes.
         </p>
       )}
@@ -484,7 +486,7 @@ export function BlastRadiusPanel({
         <div className="mt-4 space-y-4">
           <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-2">
             <div className="min-w-[220px] flex-1">
-              <label htmlFor="blast-radius-domain" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="blast-radius-domain" className="eyebrow">
                 Domain or hostname
               </label>
               <input
@@ -494,13 +496,13 @@ export function BlastRadiusPanel({
                 placeholder="e.g. example.com or cdn.example.com"
                 value={domainInput}
                 onChange={(event) => setDomainInput(event.target.value)}
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                className="field"
               />
             </div>
             <button
               type="submit"
               disabled={domainInput.trim().length === 0}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="btn btn-primary btn-sm"
             >
               Show blast radius
             </button>
@@ -511,7 +513,7 @@ export function BlastRadiusPanel({
           </p>
 
           {activeDomain === null && (
-            <p className="text-sm text-slate-600">
+            <p className="note-box">
               Enter an observed domain or hostname, or choose one from the graph.
             </p>
           )}
@@ -528,7 +530,7 @@ export function BlastRadiusPanel({
               <button
                 type="button"
                 onClick={() => setRetryToken((value) => value + 1)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry blast radius
               </button>
@@ -590,7 +592,7 @@ export function BlastRadiusPanel({
                 {loaded.limitations}
               </p>
 
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+              <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-semibold text-slate-800">Isolated replay</h3>
@@ -604,7 +606,7 @@ export function BlastRadiusPanel({
                     type="button"
                     disabled={replayLoading}
                     onClick={() => startReplay(loaded.domain)}
-                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="btn btn-secondary btn-sm"
                   >
                     Run isolated replay
                   </button>
@@ -627,7 +629,7 @@ export function BlastRadiusPanel({
                           startReplay(replayDomain);
                         }
                       }}
-                      className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="btn btn-secondary btn-sm"
                     >
                       Retry isolated replay
                     </button>

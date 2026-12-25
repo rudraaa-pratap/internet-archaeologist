@@ -51,14 +51,23 @@ export function ScanForm({ disabled, isSubmitting, error, onSubmit }: ScanFormPr
 
   return (
     <section
+      id="scan"
       aria-labelledby="scan-form-heading"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="panel"
     >
-      <h2 id="scan-form-heading" className="text-lg font-semibold text-slate-900">
-        New scan
-      </h2>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">01 · Begin excavation</p>
+          <h2 id="scan-form-heading" className="panel-title mt-1">
+            New scan
+          </h2>
+        </div>
+        <p className="font-mono text-[0.65rem] uppercase tracking-[0.12em] text-slate-500">
+          Bounded same-origin crawl
+        </p>
+      </div>
 
-      <form className="mt-4 space-y-4" noValidate onSubmit={handleSubmit}>
+      <form className="mt-5 space-y-4" noValidate onSubmit={handleSubmit}>
         <div>
           <label htmlFor="scan-url" className="block text-sm font-medium text-slate-800">
             URL
@@ -74,13 +83,13 @@ export function ScanForm({ disabled, isSubmitting, error, onSubmit }: ScanFormPr
             onChange={(event) => updateField('url', event.target.value)}
             aria-invalid={errors.url !== undefined}
             aria-describedby={errors.url !== undefined ? 'scan-url-help scan-url-error' : 'scan-url-help'}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+            className="field field-mono py-2.5 text-sm"
           />
-          <p id="scan-url-help" className="mt-1 text-xs text-slate-600">
+          <p id="scan-url-help" className="mt-1.5 text-xs text-slate-600">
             The scanner is still fixture-only. Use the fixture site, for example http://127.0.0.1:8001/.
           </p>
           {errors.url !== undefined && (
-            <p id="scan-url-error" className="mt-1 text-sm text-red-700">
+            <p id="scan-url-error" className="mt-1 text-sm font-medium text-red-700">
               {errors.url}
             </p>
           )}
@@ -106,13 +115,13 @@ export function ScanForm({ disabled, isSubmitting, error, onSubmit }: ScanFormPr
                   ? 'scan-max-pages-help scan-max-pages-error'
                   : 'scan-max-pages-help'
               }
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+              className="field field-mono"
             />
-            <p id="scan-max-pages-help" className="mt-1 text-xs text-slate-600">
+            <p id="scan-max-pages-help" className="mt-1.5 text-xs text-slate-600">
               Server limit: 1–50 pages (cap 50). Values outside the limit are clamped with a warning.
             </p>
             {errors.maxPages !== undefined && (
-              <p id="scan-max-pages-error" className="mt-1 text-sm text-red-700">
+              <p id="scan-max-pages-error" className="mt-1 text-sm font-medium text-red-700">
                 {errors.maxPages}
               </p>
             )}
@@ -137,13 +146,13 @@ export function ScanForm({ disabled, isSubmitting, error, onSubmit }: ScanFormPr
                   ? 'scan-max-depth-help scan-max-depth-error'
                   : 'scan-max-depth-help'
               }
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+              className="field field-mono"
             />
-            <p id="scan-max-depth-help" className="mt-1 text-xs text-slate-600">
+            <p id="scan-max-depth-help" className="mt-1.5 text-xs text-slate-600">
               Server limit: 0–3 (cap depth 3). Values outside the limit are clamped with a warning.
             </p>
             {errors.maxDepth !== undefined && (
-              <p id="scan-max-depth-error" className="mt-1 text-sm text-red-700">
+              <p id="scan-max-depth-error" className="mt-1 text-sm font-medium text-red-700">
                 {errors.maxDepth}
               </p>
             )}
@@ -151,21 +160,24 @@ export function ScanForm({ disabled, isSubmitting, error, onSubmit }: ScanFormPr
         </div>
 
         {disabled && (
-          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p className="rounded-md border border-amber-300/70 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             A scan is already in progress. Wait for it to finish or cancel it before starting another.
           </p>
         )}
 
         {error !== null && <ErrorNotice error={error} />}
 
-        <div>
+        <div className="flex flex-wrap items-center gap-3 pt-1">
           <button
             type="submit"
             disabled={submitDisabled}
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+            className="btn btn-primary btn-lg"
           >
             {isSubmitting ? 'Starting scan…' : 'Start scan'}
           </button>
+          <span className="font-mono text-[0.68rem] uppercase tracking-[0.1em] text-slate-500">
+            Headless Chromium · fresh context per scan
+          </span>
         </div>
       </form>
     </section>

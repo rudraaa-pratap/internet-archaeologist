@@ -126,15 +126,17 @@ export function ScanHistoryPanel({
 
   return (
     <section
+      id="history"
       aria-labelledby="scan-history-heading"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="panel"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="scan-history-heading" className="text-lg font-semibold text-slate-900">
+          <p className="eyebrow">02 · Field archive</p>
+          <h2 id="scan-history-heading" className="panel-title mt-1">
             Scan history
           </h2>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="panel-subtitle">
             Browse retained scans, reopen a past scan in the dashboard, select a baseline for Time
             Machine comparison, or delete old scans.
           </p>
@@ -144,7 +146,7 @@ export function ScanHistoryPanel({
             <button
               type="button"
               onClick={() => setIsOpen(true)}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+              className="btn btn-secondary btn-sm"
             >
               Load scan history
             </button>
@@ -154,7 +156,7 @@ export function ScanHistoryPanel({
                 type="button"
                 onClick={() => setReloadCount((value) => value + 1)}
                 disabled={loading}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                className="btn btn-secondary btn-sm"
               >
                 {loading ? 'Refreshing…' : 'Refresh history'}
               </button>
@@ -165,7 +167,7 @@ export function ScanHistoryPanel({
                   setConfirmDeleteId(null);
                   setDeleteError(null);
                 }}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Hide history
               </button>
@@ -196,7 +198,7 @@ export function ScanHistoryPanel({
                   setLimit(Number(event.target.value));
                   setOffset(0);
                 }}
-                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                className="field field-mono mt-0 w-auto py-1 text-xs"
               >
                 {PAGE_SIZE_OPTIONS.map((size) => (
                   <option key={size} value={size}>
@@ -215,7 +217,7 @@ export function ScanHistoryPanel({
               <button
                 type="button"
                 onClick={() => setReloadCount((value) => value + 1)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry history
               </button>
@@ -223,7 +225,7 @@ export function ScanHistoryPanel({
           )}
 
           {error === null && data !== null && items.length === 0 && (
-            <p className="text-sm text-slate-600">No stored scans found.</p>
+            <p className="note-box">No stored scans found.</p>
           )}
 
           {items.length > 0 && (
@@ -239,16 +241,16 @@ export function ScanHistoryPanel({
                 return (
                   <li
                     key={item.scan_id}
-                    className={`rounded-md border p-4 ${
+                    className={`rounded-lg border p-4 transition-colors ${
                       isViewing
-                        ? 'border-slate-900 bg-slate-50'
-                        : 'border-slate-200 bg-white'
+                        ? 'border-amber-400/70 bg-amber-50/50 shadow-[inset_3px_0_0_#d97706]'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="break-all text-sm font-semibold text-slate-900">
+                          <span className="break-all font-mono text-sm font-semibold text-slate-900">
                             {item.start_url}
                           </span>
                           <span
@@ -288,7 +290,7 @@ export function ScanHistoryPanel({
                           disabled={isViewing}
                           aria-label={`Open scan ${item.scan_id}`}
                           onClick={() => onSelectScan(item)}
-                          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                          className="btn btn-primary btn-xs"
                         >
                           {isViewing ? 'Active in dashboard' : 'Open scan'}
                         </button>
@@ -297,7 +299,7 @@ export function ScanHistoryPanel({
                           disabled={!canCompare}
                           aria-label={`Compare ${item.scan_id} with active scan`}
                           onClick={() => onCompareWithActive(item)}
-                          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                          className="btn btn-secondary btn-xs"
                         >
                           Compare with active
                         </button>
@@ -310,7 +312,7 @@ export function ScanHistoryPanel({
                               setConfirmDeleteId(item.scan_id);
                               setDeleteError(null);
                             }}
-                            className="rounded-md border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+                            className="btn btn-danger btn-xs"
                           >
                             Delete
                           </button>
@@ -321,7 +323,7 @@ export function ScanHistoryPanel({
                               disabled={isDeleting}
                               aria-label={`Confirm delete scan ${item.scan_id}`}
                               onClick={() => void handleConfirmDelete(item)}
-                              className="rounded-md bg-rose-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:bg-rose-400"
+                              className="btn btn-danger-solid btn-xs"
                             >
                               {isDeleting ? 'Deleting…' : 'Confirm delete'}
                             </button>
@@ -329,7 +331,7 @@ export function ScanHistoryPanel({
                               type="button"
                               disabled={isDeleting}
                               onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                              className="btn btn-secondary btn-xs"
                             >
                               Cancel
                             </button>
@@ -349,7 +351,7 @@ export function ScanHistoryPanel({
                 type="button"
                 disabled={!hasPrevious || loading}
                 onClick={() => setOffset(Math.max(0, offset - limit))}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                className="btn btn-secondary btn-xs"
               >
                 Previous
               </button>
@@ -357,7 +359,7 @@ export function ScanHistoryPanel({
                 type="button"
                 disabled={!hasNext || loading}
                 onClick={() => setOffset(offset + limit)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                className="btn btn-secondary btn-xs"
               >
                 Next
               </button>

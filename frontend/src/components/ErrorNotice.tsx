@@ -10,11 +10,11 @@ export function ErrorNotice({ error }: ErrorNoticeProps) {
   return (
     <div
       role="alert"
-      className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-900"
+      className="error-notice"
     >
       <p className="font-semibold">{title}</p>
       <p className="mt-1 whitespace-pre-wrap break-words text-sm">{message}</p>
-      <p className="mt-1 text-xs text-red-700">Code: {code}</p>
+      <p className="mt-1 font-mono text-[0.68rem] tracking-wide text-red-700/80">Code: {code}</p>
     </div>
   );
 }

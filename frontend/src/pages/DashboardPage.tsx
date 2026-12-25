@@ -152,22 +152,96 @@ export function DashboardPage() {
     }
   }
 
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-10">
-        <header>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Internet Archaeologist
-          </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Run a bounded fixture scan and watch browser-observed progress. Scanned values are shown
-            as plain text only.
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Public targets remain disabled while the scanner is in fixture-only mode.
-          </p>
-        </header>
+  const navItems: Array<{ href: string; label: string }> = [
+    { href: '#scan', label: 'Scan' },
+    { href: '#history', label: 'History' },
+    { href: '#progress', label: 'Progress' },
+    { href: '#intelligence', label: 'Intelligence' },
+    { href: '#performance', label: 'Performance' },
+    { href: '#waterfall', label: 'Waterfall' },
+    { href: '#graph', label: 'Graph' },
+    { href: '#blast-radius', label: 'Blast radius' },
+    { href: '#requests', label: 'Requests' },
+    { href: '#comparison', label: 'Comparison' },
+  ];
 
+  return (
+    <div className="min-h-screen">
+      <header className="site-header">
+        <div className="relative mx-auto flex max-w-6xl flex-col gap-7 px-4 py-10 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:py-12">
+          <div className="max-w-2xl">
+            <p className="header-eyebrow">Digital excavation · observed evidence only</p>
+            <div className="mt-4 flex items-start gap-4">
+              <svg viewBox="0 0 48 48" className="h-12 w-12 shrink-0" aria-hidden="true">
+                <rect
+                  x="1"
+                  y="1"
+                  width="46"
+                  height="46"
+                  rx="12"
+                  fill="rgba(217,119,6,0.14)"
+                  stroke="#b45309"
+                  strokeWidth="1.5"
+                />
+                <path d="M11 16h26" stroke="#f5d08a" strokeWidth="2" strokeLinecap="round" />
+                <path d="M14 24h20" stroke="#d97706" strokeWidth="2" strokeLinecap="round" />
+                <path d="M18 32h12" stroke="#2a9d95" strokeWidth="2" strokeLinecap="round" />
+                <circle cx="24" cy="24" r="2.4" fill="#f5d08a" />
+              </svg>
+              <div>
+                <h1 className="text-3xl font-semibold tracking-tight text-[#fbf6ea] sm:text-4xl">
+                  Internet Archaeologist
+                </h1>
+                <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#cfc2ad]">
+                  Dig beneath a site&rsquo;s surface. Run a bounded browser scan, watch the observed
+                  trail accumulate, and trace every page, domain, and resource back to its evidence.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="header-card w-full max-w-xs shrink-0">
+            <p className="header-eyebrow text-[#e2a45c]">Field protocol</p>
+            <div className="mt-2">
+              <div className="header-fact">
+                <span>Evidence class</span>
+                <strong>Observed / Inferred</strong>
+              </div>
+              <div className="header-fact">
+                <span>Rendering</span>
+                <strong>Plain text only</strong>
+              </div>
+              <div className="header-fact">
+                <span>Secrets</span>
+                <strong>Redacted, never stored</strong>
+              </div>
+              <div className="header-fact">
+                <span>Mode</span>
+                <strong>Fixture-safe by default</strong>
+              </div>
+            </div>
+            <p className="mt-3 text-[11px] leading-relaxed text-[#a99b85]">
+              Public targets remain disabled while the scanner is in fixture-only mode. Scanned
+              values are shown as plain text only.
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <nav aria-label="Dashboard sections" className="section-nav">
+        <div className="mx-auto flex max-w-6xl items-center gap-5 overflow-x-auto px-4 py-1.5 sm:px-6">
+          <span className="hidden shrink-0 font-mono text-[0.62rem] uppercase tracking-[0.18em] text-[#a6957c] md:inline">
+            Excavation log
+          </span>
+          {navItems.map((item) => (
+            <a key={item.href} href={item.href}>
+              {item.label}
+            </a>
+          ))}
+        </div>
+      </nav>
+
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <ScanForm
           disabled={isScanActive}
           isSubmitting={isCreating}
@@ -283,6 +357,18 @@ export function DashboardPage() {
           onSelectEdge={(edgeId) => setEvidenceSelection({ kind: 'edge', edgeId })}
         />
       </main>
+
+      <footer className="site-footer">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p>
+            Internet Archaeologist · evidence-backed website investigation. Scan only sites you own
+            or have permission to inspect.
+          </p>
+          <p className="font-mono text-[0.68rem] uppercase tracking-[0.12em] text-slate-500">
+            Observed data rendered as plain text
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }

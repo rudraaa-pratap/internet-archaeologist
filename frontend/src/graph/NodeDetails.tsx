@@ -31,7 +31,7 @@ export function NodeDetails({
     return (
       <aside
         aria-label="Selected node details"
-        className="rounded-md border border-slate-200 bg-slate-50 p-4"
+        className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-4"
       >
         <h3 className="text-sm font-semibold text-slate-800">Node details</h3>
         <p className="mt-2 text-sm text-slate-600">
@@ -46,14 +46,14 @@ export function NodeDetails({
   return (
     <aside
       aria-label="Selected node details"
-      className="max-h-[620px] space-y-4 overflow-y-auto rounded-md border border-slate-200 bg-slate-50 p-4"
+      className="max-h-[620px] space-y-4 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/80 p-4"
     >
       <div>
-        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Selected node</p>
+        <p className="eyebrow">Selected node</p>
         <h3 className="mt-1 break-words text-base font-semibold text-slate-900">
           {detail.displayLabel}
         </h3>
-        <p className="mt-1 text-xs text-slate-600">
+        <p className="mt-1 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-slate-600">
           {detail.typeLabel}
           {detail.partyLabel !== null ? ` · ${detail.partyLabel}` : ''}
         </p>
@@ -64,7 +64,7 @@ export function NodeDetails({
           <button
             type="button"
             onClick={() => onExpandDomain(selectedNode)}
-            className="w-full rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
+            className="btn btn-primary btn-sm w-full"
           >
             Expand domain
           </button>
@@ -72,7 +72,7 @@ export function NodeDetails({
             <button
               type="button"
               onClick={() => onShowBlastRadius(selectedNode)}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+              className="btn btn-secondary btn-sm w-full"
             >
               Show blast radius
             </button>
@@ -83,9 +83,9 @@ export function NodeDetails({
       {detail.counts.length > 0 && (
         <dl className="grid grid-cols-2 gap-2">
           {detail.counts.map((count) => (
-            <div key={count.label} className="rounded-md bg-white px-2 py-1.5">
-              <dt className="text-xs text-slate-500">{count.label}</dt>
-              <dd className="mt-0.5 text-sm font-semibold text-slate-900">{count.value}</dd>
+            <div key={count.label} className="stat-tile">
+              <dt>{count.label}</dt>
+              <dd>{count.value}</dd>
             </div>
           ))}
         </dl>

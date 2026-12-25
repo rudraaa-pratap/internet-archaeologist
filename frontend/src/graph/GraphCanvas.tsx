@@ -7,19 +7,20 @@ const GRAPH_STYLES: cytoscape.StylesheetJson = [
   {
     selector: 'node',
     style: {
-      'background-color': '#64748b',
-      'border-color': '#ffffff',
+      'background-color': '#78716c',
+      'border-color': '#fffdf8',
       'border-width': 2,
       'label': 'data(label)',
-      'color': '#0f172a',
-      'font-size': 10,
+      'color': '#1f1a15',
+      'font-family': 'SF Mono, Menlo, Consolas, monospace',
+      'font-size': 9,
       'text-valign': 'bottom',
       'text-halign': 'center',
       'text-margin-y': 6,
       'text-wrap': 'wrap',
-      'text-max-width': '120px',
-      'text-background-color': '#f8fafc',
-      'text-background-opacity': 0.9,
+      'text-max-width': '130px',
+      'text-background-color': '#fffdf8',
+      'text-background-opacity': 0.92,
       'text-background-padding': '2px',
       'width': 34,
       'height': 34,
@@ -29,21 +30,21 @@ const GRAPH_STYLES: cytoscape.StylesheetJson = [
   {
     selector: 'node[nodeType = "page"]',
     style: {
-      'background-color': '#2563eb',
+      'background-color': '#0f5f5c',
       'shape': 'round-rectangle',
     },
   },
   {
     selector: 'node[nodeType = "domain"]',
     style: {
-      'background-color': '#d97706',
+      'background-color': '#b45309',
       'shape': 'diamond',
     },
   },
   {
     selector: 'node[nodeType = "resource"]',
     style: {
-      'background-color': '#059669',
+      'background-color': '#6d28d9',
       'shape': 'round-rectangle',
     },
   },
@@ -57,7 +58,7 @@ const GRAPH_STYLES: cytoscape.StylesheetJson = [
   {
     selector: 'node.graph-search-match',
     style: {
-      'border-color': '#7c3aed',
+      'border-color': '#d97706',
       'border-style': 'solid',
       'border-width': 4,
     },
@@ -80,8 +81,8 @@ const GRAPH_STYLES: cytoscape.StylesheetJson = [
     selector: 'edge',
     style: {
       'width': 'mapData(count, 1, 7, 1, 4)',
-      'line-color': '#94a3b8',
-      'target-arrow-color': '#94a3b8',
+      'line-color': '#a8a29e',
+      'target-arrow-color': '#a8a29e',
       'target-arrow-shape': 'triangle',
       'curve-style': 'bezier',
       'arrow-scale': 0.8,
@@ -92,29 +93,29 @@ const GRAPH_STYLES: cytoscape.StylesheetJson = [
   {
     selector: 'edge[relation = "PAGE_LINKS_TO"]',
     style: {
-      'line-color': '#60a5fa',
-      'target-arrow-color': '#60a5fa',
+      'line-color': '#0f766e',
+      'target-arrow-color': '#0f766e',
     },
   },
   {
     selector: 'edge[relation = "DOMAIN_USED_BY_PAGE"]',
     style: {
-      'line-color': '#f59e0b',
-      'target-arrow-color': '#f59e0b',
+      'line-color': '#b45309',
+      'target-arrow-color': '#b45309',
     },
   },
   {
     selector: 'edge[relation = "PAGE_REQUESTED"]',
     style: {
-      'line-color': '#34d399',
-      'target-arrow-color': '#34d399',
+      'line-color': '#7c3aed',
+      'target-arrow-color': '#7c3aed',
     },
   },
   {
     selector: 'edge[relation = "RESOURCE_HOSTED_ON"]',
     style: {
-      'line-color': '#94a3b8',
-      'target-arrow-color': '#94a3b8',
+      'line-color': '#a8a29e',
+      'target-arrow-color': '#a8a29e',
     },
   },
   {
@@ -329,7 +330,7 @@ export function GraphCanvas({
       ref={containerRef}
       role="img"
       aria-label="Interactive graph canvas"
-      className="h-[520px] w-full rounded-md border border-slate-200 bg-slate-50"
+      className="graph-canvas-shell h-[520px] w-full"
     />
   );
 }

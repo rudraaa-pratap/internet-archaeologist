@@ -40,18 +40,18 @@ function GraphLegend() {
     <div
       role="group"
       aria-label="Graph legend"
-      className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.68rem] text-slate-600"
     >
       <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm bg-blue-600" />
+        <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm bg-[#0f5f5c]" />
         Page
       </span>
       <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="inline-block h-3 w-3 rotate-45 bg-amber-600" />
+        <span aria-hidden="true" className="inline-block h-3 w-3 rotate-45 bg-[#b45309]" />
         Domain
       </span>
       <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm bg-emerald-600" />
+        <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm bg-[#6d28d9]" />
         Resource
       </span>
       <span className="text-slate-500">Dashed border: third-party</span>
@@ -266,7 +266,7 @@ export function GraphView({
   const renderGraphContent = (activeGraph: ScanGraphResponse) => (
     <>
       <div>
-        <label htmlFor="graph-search" className="block text-xs font-medium text-slate-700">
+        <label htmlFor="graph-search" className="eyebrow">
           Search nodes
         </label>
         <input
@@ -276,7 +276,7 @@ export function GraphView({
           placeholder="Search by title, URL, domain, or type"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+          className="field"
         />
         {searchTerm.length > 0 && (
           <div aria-live="polite" className="mt-2">
@@ -294,10 +294,10 @@ export function GraphView({
                       <button
                         type="button"
                         onClick={() => setSelectedNodeId(node.id)}
-                        className="max-w-full break-words rounded-md border border-slate-300 bg-white px-2 py-1 text-left text-xs text-slate-800 hover:bg-slate-50"
+                        className="btn btn-secondary btn-xs max-w-full whitespace-normal text-left"
                       >
                         <span className="font-medium">{nodeDisplayLabel(node)}</span>{' '}
-                        <span className="text-slate-500">
+                        <span className="font-normal text-slate-500">
                           ({nodeTypeLabel(node.node_type)})
                         </span>
                       </button>
@@ -344,23 +344,25 @@ export function GraphView({
 
   return (
     <section
+      id="graph"
       aria-labelledby="graph-heading"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="panel"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id="graph-heading" className="text-lg font-semibold text-slate-900">
+          <p className="eyebrow">07 · Excavation map</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h2 id="graph-heading" className="panel-title">
               Graph
             </h2>
             <InterpretationBadge interpretation="observed" />
           </div>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="panel-subtitle">
             Observed view of pages, domains, and resources.
           </p>
         </div>
         {displayedGraph !== null && (
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+          <span className="chip">
             {displayedGraph.nodes.length}{' '}
             {displayedGraph.nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
             {displayedGraph.edges.length} {displayedGraph.edges.length === 1 ? 'edge' : 'edges'}
@@ -369,12 +371,12 @@ export function GraphView({
       </div>
 
       {scanId === null && (
-        <p className="mt-4 text-sm text-slate-600">Run a scan to see its graph here.</p>
+        <p className="note-box mt-4">Run a scan to see its graph here.</p>
       )}
 
       {scanId !== null && !terminal && (
         <div className="mt-4 space-y-4">
-          <p role="status" className="text-sm text-slate-600">
+          <p role="status" className="note-box">
             {displayedGraph === null
               ? 'Live graph updates as pages are observed. Waiting for the first page…'
               : 'Live overview graph — updating as pages are observed. Filters and expanded domains are available after the scan finishes.'}
@@ -387,7 +389,7 @@ export function GraphView({
         <div className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label htmlFor="graph-view" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="graph-view" className="eyebrow">
                 View
               </label>
               <select
@@ -395,7 +397,7 @@ export function GraphView({
                 value={viewMode}
                 onChange={handleViewChange}
                 disabled={showLoading}
-                className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:bg-slate-100 disabled:text-slate-500"
+                className="field"
               >
                 <option value="overview">Overview (pages + domains)</option>
                 <option value="expanded" disabled={domainOptions.length === 0}>
@@ -405,7 +407,7 @@ export function GraphView({
             </div>
 
             <div>
-              <label htmlFor="graph-domain" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="graph-domain" className="eyebrow">
                 Domain
               </label>
               <select
@@ -413,7 +415,7 @@ export function GraphView({
                 value={selectedDomain ?? ''}
                 onChange={handleDomainChange}
                 disabled={showLoading || viewMode !== 'expanded' || domainOptions.length === 0}
-                className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:bg-slate-100 disabled:text-slate-500"
+                className="field"
               >
                 {domainOptions.length === 0 && <option value="">No domains observed</option>}
                 {domainOptions.length > 0 && selectedDomain === null && (
@@ -428,7 +430,7 @@ export function GraphView({
             </div>
 
             <div>
-              <label htmlFor="graph-party" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="graph-party" className="eyebrow">
                 Party
               </label>
               <select
@@ -436,7 +438,7 @@ export function GraphView({
                 value={partyFilter}
                 onChange={handlePartyChange}
                 disabled={showLoading}
-                className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:bg-slate-100 disabled:text-slate-500"
+                className="field"
               >
                 <option value="all">All parties</option>
                 <option value="first">First-party only</option>
@@ -445,7 +447,7 @@ export function GraphView({
             </div>
 
             <div>
-              <label htmlFor="graph-resource-type" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="graph-resource-type" className="eyebrow">
                 Resource type
               </label>
               <select
@@ -454,7 +456,7 @@ export function GraphView({
                 onChange={handleResourceTypeChange}
                 disabled={resourceTypeDisabled}
                 aria-describedby="graph-resource-type-help"
-                className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:bg-slate-100 disabled:text-slate-500"
+                className="field"
               >
                 <option value="">All resource types</option>
                 {resourceTypeOptions.map((resourceType) => (
@@ -475,7 +477,7 @@ export function GraphView({
                 type="button"
                 onClick={handleClearFilters}
                 disabled={showLoading}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                className="btn btn-secondary btn-xs"
               >
                 Clear filters
               </button>
@@ -494,7 +496,7 @@ export function GraphView({
               <button
                 type="button"
                 onClick={() => setRetryToken((value) => value + 1)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                className="btn btn-secondary btn-sm"
               >
                 Retry graph
               </button>
@@ -502,7 +504,7 @@ export function GraphView({
           )}
 
           {loadedGraph !== null && loadedGraph.nodes.length === 0 && (
-            <p className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+            <p className="note-box">
               {activeFilters
                 ? 'No nodes match the current filters. Clear filters to see the full graph.'
                 : 'No graph data is available for this scan.'}
